@@ -1,8 +1,11 @@
 """Fetch company news from NewsData.io and save each raw response to disk.
 
 One run = one 15-minute tick = 2 API requests (2 credits), one company each.
-Companies are visited in a fixed round-robin order, so every company gets the
-same number of polls per day no matter how much news it has.
+Companies are searched by name in article titles (q_in_title) and visited in a
+fixed round-robin order, so every company gets the same number of polls per day
+no matter how much news it has. Each full pass through the companies alternates
+between the /news and /market endpoints, so every company's polls are split
+evenly between the two article pools.
 
 Raw responses are written untouched to data/raw/<UTC date>/ so nothing is ever lost;
 parsing and loading into DuckDB happens later, separately.
@@ -24,27 +27,43 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 RAW_DIR = ROOT / "data" / "raw"
 STATE_FILE = ROOT / "data" / "rotation_state.json"
-API_URL = "https://newsdata.io/api/2/news"
-QUERY_PARAM = "q_in_title"  # title-only match: plain q matched mostly off-topic articles in probes
+NEWS_URL = "https://newsdata.io/api/2/news"
+MARKET_URL = "https://newsdata.io/api/2/market"
+# Alternated once per full pass through COMPANIES (user decision 2026-12-15), to see
+# more distinct articles: /market draws on a finance-focused pool, /news on general news.
+# Both accept the same company-name q_in_title query.
+ENDPOINTS = [NEWS_URL, MARKET_URL]
 
 REQUESTS_PER_TICK = 2
+
+# Sent with every request (each company adds its own q_in_title).
+# remove_duplicate=1 (added 2026-12-15 ~04:00 UTC): NewsData drops syndicated copies (articles it
+# flags duplicate=true), so the 10 results per credit are distinct articles. Probe: GE's 10
+# results went from 5 copies covering 21 min to 0 copies covering ~10.5 h.
+SHARED_FILTERS = {"language": "en", "remove_duplicate": "1"}
 DAILY_CREDIT_BUDGET = 192  # 96 ticks x 2; the free plan allows 200
 
-# One query per company (11 companies; Alphabet covers GOOGL and GOOG).
-# Searched in titles only (q_in_title). Probes showed GOOGL and GOOG queries
-# return overlapping, loosely matched articles, so Alphabet is one slot.
+# One request per company per turn (11 companies; Alphabet covers GOOGL and GOOG).
+# Company names searched in article titles only (q_in_title) on /api/2/news.
+# Names, not ticker IDs: user decision 2026-12-15. Probe notes (data/probes/):
+#   - "General Electric" matched mostly Portland General Electric -> "GE Aerospace" only
+#   - "Exxon" and "ExxonMobil" returned 0 shared articles -> both
+#   - "NextEra" also covers every "NextEra Energy" title
+#   - priority filters (prioritydomain) are not supported on /api/2/news (HTTP 422)
+# Companies are never combined in one request: 10 articles per request would
+# go to whichever company has the most news.
 COMPANIES = [
-    {"slot": "NVDA", "tickers": ["NVDA"], "q": "Nvidia"},
-    {"slot": "BRK.B", "tickers": ["BRK.B"], "q": '"Berkshire Hathaway"'},
-    {"slot": "GOOGL", "tickers": ["GOOGL", "GOOG"], "q": "Alphabet OR Google"},
-    {"slot": "LLY", "tickers": ["LLY"], "q": '"Eli Lilly"'},
-    {"slot": "AMZN", "tickers": ["AMZN"], "q": "Amazon"},
-    {"slot": "GE", "tickers": ["GE"], "q": '"GE Aerospace"'},
-    {"slot": "WMT", "tickers": ["WMT"], "q": "Walmart"},
-    {"slot": "XOM", "tickers": ["XOM"], "q": "ExxonMobil OR Exxon"},
-    {"slot": "NEE", "tickers": ["NEE"], "q": "NextEra"},
-    {"slot": "LIN", "tickers": ["LIN"], "q": "Linde"},
-    {"slot": "WELL", "tickers": ["WELL"], "q": "Welltower"},
+    {"slot": "NVDA", "tickers": ["NVDA"], "params": {"q_in_title": "Nvidia"}},
+    {"slot": "BRK.B", "tickers": ["BRK.B"], "params": {"q_in_title": '"Berkshire Hathaway"'}},
+    {"slot": "GOOGL", "tickers": ["GOOGL", "GOOG"], "params": {"q_in_title": "Alphabet OR Google"}},
+    {"slot": "LLY", "tickers": ["LLY"], "params": {"q_in_title": '"Eli Lilly"'}},
+    {"slot": "AMZN", "tickers": ["AMZN"], "params": {"q_in_title": "Amazon OR AWS"}},
+    {"slot": "GE", "tickers": ["GE"], "params": {"q_in_title": '"GE Aerospace"'}},
+    {"slot": "WMT", "tickers": ["WMT"], "params": {"q_in_title": "Walmart"}},
+    {"slot": "XOM", "tickers": ["XOM"], "params": {"q_in_title": "ExxonMobil OR Exxon"}},
+    {"slot": "NEE", "tickers": ["NEE"], "params": {"q_in_title": "NextEra"}},
+    {"slot": "LIN", "tickers": ["LIN"], "params": {"q_in_title": "Linde"}},
+    {"slot": "WELL", "tickers": ["WELL"], "params": {"q_in_title": "Welltower"}},
 ]
 
 
@@ -73,19 +92,54 @@ def credits_used_last_24h():
     return used
 
 
+def _state():
+    return json.loads(STATE_FILE.read_text()) if STATE_FILE.exists() else {}
+
+
 def next_index():
-    if STATE_FILE.exists():
-        return json.loads(STATE_FILE.read_text()).get("next_index", 0) % len(COMPANIES)
-    return 0
+    return _state().get("next_index", 0) % len(COMPANIES)
 
 
-def save_index(i):
-    STATE_FILE.write_text(json.dumps({"next_index": i % len(COMPANIES)}))
+def next_pass():
+    """Count of completed passes through COMPANIES; its parity picks the endpoint."""
+    return _state().get("pass", 0)
 
 
-def fetch(api_key, q):
-    params = {"apikey": api_key, QUERY_PARAM: q, "language": "en"}
-    url = API_URL + "?" + urllib.parse.urlencode(params)
+def endpoint_for(pass_no):
+    return ENDPOINTS[pass_no % len(ENDPOINTS)]
+
+
+def save_state(i, pass_no):
+    STATE_FILE.write_text(json.dumps({"next_index": i % len(COMPANIES), "pass": pass_no}))
+
+
+def check_last_call(idx, pass_no):
+    """Compare the newest saved call with what the rotation state says came last.
+
+    Returns a warning string, or None when they agree (or there is nothing to compare).
+    Catches a deleted/reset state file or a run whose state was never saved. It only
+    warns: the state file stays the source of truth for what runs next.
+    """
+    files = sorted(RAW_DIR.rglob("*.json"), key=lambda f: f.name)  # names start with the UTC stamp
+    if not files:
+        return None
+    try:
+        last = json.loads(files[-1].read_text())
+    except (OSError, json.JSONDecodeError):
+        return f"newest raw file {files[-1].name} is unreadable, cannot check the rotation"
+    prev_idx = (idx - 1) % len(COMPANIES)
+    prev_pass = pass_no if idx > 0 else pass_no - 1  # index 0 next means a pass just ended
+    expected = (COMPANIES[prev_idx]["slot"], endpoint_for(prev_pass))
+    actual = (last.get("slot"), last.get("endpoint"))
+    if actual != expected:
+        return (f"rotation mismatch: state expects the last call to be {expected[0]} on {expected[1]}, "
+                f"but the newest file {files[-1].name} is {actual[0]} on {actual[1]}")
+    return None
+
+
+def fetch(api_key, endpoint, query):
+    params = {"apikey": api_key, **query, **SHARED_FILTERS}
+    url = endpoint + "?" + urllib.parse.urlencode(params)
     try:
         with urllib.request.urlopen(url, timeout=30) as resp:
             return resp.status, resp.read().decode("utf-8")
@@ -106,27 +160,34 @@ def main():
         sys.exit("NEWSDATA_API_KEY not set (put it in .env or the environment)")
 
     idx = next_index()
+    pass_no = next_pass()
     now = datetime.now(timezone.utc)
     used = credits_used_last_24h()
     print(f"{now.isoformat(timespec='seconds')} credits used in last 24h: {used}/{DAILY_CREDIT_BUDGET}")
+    warning = check_last_call(idx, pass_no)
+    if warning:
+        print(f"  WARNING {warning}")
 
-    for _ in range(REQUESTS_PER_TICK):
+    for call_no in range(REQUESTS_PER_TICK):  # one after the other, not in parallel
         if used >= DAILY_CREDIT_BUDGET:
             print("  daily budget reached, skipping")
             break
         company = COMPANIES[idx]
+        endpoint = endpoint_for(pass_no)
         if dry_run:
-            print(f"  [dry-run] would fetch {company['slot']}: q={company['q']}")
+            print(f"  [dry-run] would fetch {company['slot']}: {endpoint} {company['params']}")
         else:
-            status, body = fetch(api_key, company["q"])
+            status, body = fetch(api_key, endpoint, company["params"])
             stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
             record = {
+                "tick_id": now.strftime("%Y%m%dT%H%M%SZ"),  # shared by both calls of one 15-min tick
+                "tick_call": call_no + 1,  # 1st or 2nd call of the tick
                 "fetched_at": datetime.now(timezone.utc).isoformat(),
                 "slot": company["slot"],
                 "tickers": company["tickers"],
-                "query": company["q"],
-                "query_param": QUERY_PARAM,
-                "endpoint": API_URL,
+                "params": company["params"],
+                "shared_filters": SHARED_FILTERS,
+                "endpoint": endpoint,
                 "http_status": status,
                 "response": _parse(body),
             }
@@ -138,9 +199,11 @@ def main():
             print(f"  {company['slot']}: http {status}, {n} articles -> {out.relative_to(ROOT)}")
             used += 1
         idx = (idx + 1) % len(COMPANIES)
+        if idx == 0:  # finished a pass: switch endpoint for the next one
+            pass_no += 1
 
     if not dry_run:
-        save_index(idx)
+        save_state(idx, pass_no)
 
 
 def _parse(body):

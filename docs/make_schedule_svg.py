@@ -3,8 +3,7 @@
 GitHub READMEs can't run JavaScript, but they do play CSS animations inside an
 SVG image, so each 15-minute tick is one frame shown in turn.
 
-Each frame: the 2 tickers called at that tick (dark green), each one's next
-call at least 12 hours later (light green), and a dashed line 12 hours ahead.
+Each frame: the 2 tickers called at that tick (green, labeled with the time).
 
 Usage:
     python3 docs/make_schedule_svg.py            # 12 slots (GOOG gets its own call)
@@ -19,7 +18,7 @@ TICKS, PER_TICK, TICK_MIN = 96, 2, 15
 FRAME_S = 0.6
 
 W, LABEL_W, X0, X1 = 780, 64, 106, 756
-TOP, ROW_H = 78, 32
+TOP, ROW_H = 52, 32
 
 
 def schedule(slots):
@@ -59,8 +58,8 @@ def main():
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" '
            f'font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif">',
            "<style>",
-           ":root{--bg:#ffffff;--ink:#1f2328;--sub:#59636e;--faint:#c8ccd1;--line:#e6e8eb;--now:#0F6E56;--next:#5DCAA5}",
-           "@media (prefers-color-scheme:dark){:root{--bg:#0d1117;--ink:#e6edf3;--sub:#9198a1;--faint:#3d444d;--line:#262c33;--now:#1D9E75;--next:#9FE1CB}}",
+           ":root{--bg:#ffffff;--ink:#1f2328;--sub:#59636e;--faint:#c8ccd1;--line:#e6e8eb;--now:#0F6E56}",
+           "@media (prefers-color-scheme:dark){:root{--bg:#0d1117;--ink:#e6edf3;--sub:#9198a1;--faint:#3d444d;--line:#262c33;--now:#1D9E75}}",
            "text{fill:var(--ink)} .sub{fill:var(--sub)} .lab{font-size:12px;font-weight:600;fill:var(--sub)}",
            ".f{opacity:0;animation:show %.1fs infinite step-end}" % total,
            "@keyframes show{0%%{opacity:1}%.4f%%{opacity:0}100%%{opacity:0}}" % vis,
@@ -86,10 +85,7 @@ def main():
 
     # Legend.
     ly = H - 18
-    out.append(f'<circle cx="22" cy="{ly - 4}" r="5" fill="var(--now)"/><text class="sub" x="32" y="{ly}" font-size="12">Called now</text>')
-    out.append(f'<circle cx="122" cy="{ly - 4}" r="5" fill="var(--next)"/><text class="sub" x="132" y="{ly}" font-size="12">Next call 12h+ later</text>')
-    out.append(f'<line x1="270" x2="288" y1="{ly - 4}" y2="{ly - 4}" stroke="var(--sub)" stroke-width="1.5" stroke-dasharray="5 3"/>'
-               f'<text class="sub" x="294" y="{ly}" font-size="12">12 hours later</text>')
+    out.append(f'<circle cx="22" cy="{ly - 4}" r="5" fill="var(--now)"/><text class="sub" x="32" y="{ly}" font-size="12">Each green dot = 1 API call, returning up to 10 articles</text>')
 
     # One frame per tick.
     grid_top, grid_bot = TOP + 4, TOP + ROW_H * len(slots) + 2
@@ -98,21 +94,10 @@ def main():
         delay = -((TICKS - k) % TICKS) * FRAME_S
         g = [f'<g class="f" style="animation-delay:{delay:.1f}s">']
         g.append(f'<line x1="{x(now):.1f}" x2="{x(now):.1f}" y1="{grid_top}" y2="{grid_bot}" stroke="var(--now)" stroke-width="1.5"/>')
-        if now + 720 < 1440:
-            xd = x(now + 720)
-            g.append(f'<line x1="{xd:.1f}" x2="{xd:.1f}" y1="{grid_top}" y2="{grid_bot}" stroke="var(--sub)" stroke-width="1.5" stroke-dasharray="6 4"/>')
-            g.append(f'<text class="sub" x="{xd:.1f}" y="{grid_top - 4}" font-size="11" text-anchor="middle">+12h</text>')
-        parts = []
         for t in called:
             y = row_y(t)
-            nxt = next((m for m in calls[t] if m - now >= 720), None)
-            for m, color in ((now, "var(--now)"), (nxt, "var(--next)")):
-                if m is None:
-                    continue
-                g.append(f'<circle cx="{x(m):.1f}" cy="{y}" r="6" fill="{color}" stroke="var(--bg)" stroke-width="2"/>')
-                g.append(f'<text x="{x(m):.1f}" y="{y - 9}" font-size="11" font-weight="600" text-anchor="middle">{hhmm(m)}</text>')
-            parts.append(f"{t} again at {hhmm(nxt)}" if nxt is not None else f"{t}: next 12h+ call is tomorrow")
-        g.append(f'<text x="16" y="50" font-size="13">{hhmm(now)}: {" and ".join(called)} called. {"; ".join(parts)}.</text>')
+            g.append(f'<circle cx="{x(now):.1f}" cy="{y}" r="6" fill="var(--now)" stroke="var(--bg)" stroke-width="2"/>')
+            g.append(f'<text x="{x(now):.1f}" y="{y - 9}" font-size="11" font-weight="600" text-anchor="middle">{hhmm(now)}</text>')
         g.append("</g>")
         out.extend(g)
 
