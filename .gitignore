@@ -1,0 +1,17 @@
+# Secrets
+.env
+
+# Collected data and logs (rebuilt by running the collector)
+data/
+logs/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# macOS
+.DS_Store
+
+# Assignment brief (under NDA, keep local only)
+PROJECT_RULES.md
