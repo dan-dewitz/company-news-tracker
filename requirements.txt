@@ -3,4 +3,5 @@ pandas>=2.2
 altair>=5
 anthropic
 pytest
+yfinance
 duckdb
