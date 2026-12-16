@@ -26,6 +26,8 @@ class Stub:
     def create(self, **kwargs):
         self.calls.append(kwargs)
         reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
         stop = "end_turn"
         if isinstance(reply, tuple) and len(reply) == 2:
             reply, stop = reply
@@ -174,3 +176,49 @@ def test_material_pairs_each_id_with_its_title(path, tmp_path):
     stub = Stub(GUARD_AMZN, ANSWER, "Keynes.")
     run(stub, path, tmp_path)
     assert "a1 | Nvidia gives Amazon a year to pay" in call1_content(stub)
+
+
+# ---- final review fixes -------------------------------------------------------
+
+def test_keynes_api_error_keeps_answer_and_logs(path, tmp_path):
+    out = run(Stub(GUARD_AMZN, ANSWER, RuntimeError("529 overloaded")), path, tmp_path)
+    assert out[0]["answer"]["overview"] and out[0]["keynes"] is None
+    line = json.loads((tmp_path / "a.jsonl").read_text().splitlines()[0])
+    assert "answer" in line["calls"] and "keynes" not in line["calls"]
+
+
+def test_answer_api_error_gives_message(path, tmp_path):
+    stub = Stub(GUARD_AMZN, RuntimeError("timeout"))
+    out = run(stub, path, tmp_path)
+    assert out[0]["message"] and out[0]["answer"] is None and len(stub.calls) == 2
+    assert (tmp_path / "a.jsonl").exists()
+
+
+def test_guard_api_error_gives_message(path, tmp_path):
+    out = run(Stub(RuntimeError("rate limited")), path, tmp_path)
+    assert isinstance(out, str) and "try again" in out.lower()
+
+
+def test_answer_missing_fields_is_failure(path, tmp_path):
+    stub = Stub(GUARD_AMZN, {"overview": "Only an overview."})
+    out = run(stub, path, tmp_path)
+    assert out[0]["message"] and out[0]["answer"] is None and len(stub.calls) == 2
+
+
+def test_keynes_call_gets_no_question(path, tmp_path):
+    stub = Stub(GUARD_AMZN, ANSWER, "Keynes.")
+    run(stub, path, tmp_path, q="What is the news on Amazon, and should I buy?")
+    c = stub.calls[2]["messages"][0]["content"]
+    assert "should I buy" not in c and "<user_query>" not in c
+
+
+def test_keynes_prompt_rules_out_targets_and_advice():
+    s = answer.KEYNES_SYSTEM.lower()
+    assert "price target" in s and "holding cash" in s
+
+
+def test_citations_capped_per_theme(path, tmp_path):
+    many = dict(ANSWER, themes=[dict(ANSWER["themes"][0], article_ids=[f"c{i}" for i in range(10)])])
+    out = run(Stub(GUARD_AMZN, many, "Keynes."), path, tmp_path)
+    assert len(out[0]["answer"]["themes"][0]["article_ids"]) == answer.MAX_IDS_PER_THEME == 5
+    assert "at most 5" in answer.ANSWER_SYSTEM
