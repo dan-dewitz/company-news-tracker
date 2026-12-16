@@ -24,7 +24,7 @@ The pipeline is run by hand, never automatically: before a demo, or after a stre
 
 ```bash
 .venv/bin/python -m tracker.pipeline --no-summaries   # load data/raw/ into DuckDB, dedup, apply stored verdicts (free)
-.venv/bin/python -m tracker.pipeline --limit 3        # then try a few Haiku judge calls and summaries
+.venv/bin/python -m tracker.pipeline --slot WELL       # then try one quiet company first (about 16 judge calls)
 .venv/bin/python -m tracker.pipeline                  # judge every new article, summarize every call missing one
 .venv/bin/python -m tracker.pipeline --no-judge       # summaries only; calls with unjudged articles wait
 .venv/bin/streamlit run pipeline_monitor.py           # the funnel from raw articles to summaries
@@ -33,6 +33,8 @@ The pipeline is run by hand, never automatically: before a demo, or after a stre
 - It only reads `data/raw/`. It rebuilds `api_calls`, `article_calls` and `articles` from scratch on every run,
   and keeps `call_summaries` and `article_relevance`. A summary is redone only when the articles kept for its call
   change.
+- `--limit N` caps judge calls and summary calls, but a call is summarized only once all its articles are judged,
+  so a small limit on an unjudged backlog judges a few articles and summarizes nothing.
 - Relevance: a Haiku judge (`tracker/relevance.py`, about $0.0003 an article) checks each kept article once per
   company. Rejected ones get the outcome `off_topic` and leave the summaries. A call isn't summarized until all its
   kept articles are judged. Changing the judge prompt means bumping `PROMPT_VERSION`, which re-judges everything.

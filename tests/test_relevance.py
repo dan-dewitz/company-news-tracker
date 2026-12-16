@@ -210,3 +210,38 @@ def test_limit_and_slot(raw, con):
     client = StubClientByTitle({}, default=reply())
     rel.judge_pending(con, client, slot="NVDA")
     assert len(client.calls) == 1 and rel.pairs_needing_verdict(con) == [("AMZN", "b2")]
+
+
+# ---- final review fixes -------------------------------------------------------
+
+class InterruptingClient:
+    """Raises KeyboardInterrupt on the first call, like Ctrl-C during a run."""
+
+    def __init__(self):
+        self.calls = 0
+        self.lock = threading.Lock()
+        self.messages = self
+
+    def create(self, **kwargs):
+        with self.lock:
+            self.calls += 1
+        raise KeyboardInterrupt
+
+
+def test_interrupt_stops_queued_judge_calls(raw, con):
+    raw("20261215T010000Z", "NVDA", [art(f"a{i:02d}", f"Story {i}") for i in range(10)])
+    raw("20261215T020000Z", "AMZN", [art(f"b{i:02d}", f"Story {i}") for i in range(10)])
+    load(con, raw)
+    client = InterruptingClient()
+    with pytest.raises(KeyboardInterrupt):
+        rel.judge_pending(con, client, workers=1)
+    assert client.calls < 5  # queued pairs are cancelled, not sent
+
+
+def test_rejected_request_twice_is_kept_as_not_judged():
+    import anthropic
+    bad = anthropic.BadRequestError.__new__(anthropic.BadRequestError)  # a 400 for this article's content
+    bad.status_code = 400
+    client = RaisingClient(bad)
+    v = rel.judge_article("WMT", "t", "d", "s", client)
+    assert len(client.calls) == 2 and v.relevant and v.reason.startswith("not judged:")

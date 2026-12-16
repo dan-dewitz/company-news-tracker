@@ -108,7 +108,7 @@ def coverage(con, slot):
     summaries = current_summaries(con, slot)
     return {
         "n_summaries": len(summaries),
-        "n_pending": len(calls_needing_summary(con, slot)),
+        "n_pending": len(calls_needing_summary(con, slot, include_waiting=True)),
         "n_sample": sum(1 for s in summaries if s["possibly_truncated"]),
         "latest_poll": summaries[0]["fetched_at"] if summaries else None,
         "n_articles": len({i for s in summaries for i in s["cited_ids"]}),

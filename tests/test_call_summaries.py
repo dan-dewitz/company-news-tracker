@@ -225,3 +225,9 @@ def test_coverage_counts(raw, con):
     got = cs.coverage(con, "NVDA")
     latest = con.execute("select fetched_at from api_calls where call_file = '20261215T020000Z_NVDA.json'").fetchone()[0]
     assert got == {"n_summaries": 2, "n_pending": 1, "n_sample": 1, "latest_poll": latest, "n_articles": 3}
+
+
+def test_coverage_counts_calls_waiting_for_the_judge(raw, con):
+    raw("20261215T010000Z", "NVDA", [art("a1", "One")])
+    db.rebuild(con, raw.dir)  # no verdicts stored: the call waits for the judge
+    assert cs.coverage(con, "NVDA")["n_pending"] == 1

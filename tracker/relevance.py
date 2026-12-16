@@ -7,6 +7,8 @@ See docs/superpowers/specs/2026-12-15-relevance-judge-design.md.
 """
 
 import json
+
+import anthropic
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -93,13 +95,17 @@ def _prompt(slot, title, description, source_name):
 
 def judge_once(slot, title, description, source_name, client) -> Verdict:
     """One API call. Raises Unusable for a reply that can't be used; API errors propagate."""
-    response = client.messages.create(
-        model=MODEL,
-        max_tokens=MAX_TOKENS,
-        system=SYSTEM_PROMPT,
-        output_config={"effort": "low", "format": {"type": "json_schema", "schema": OUTPUT_SCHEMA}},
-        messages=[{"role": "user", "content": _prompt(slot, title, description, source_name)}],
-    )
+    try:
+        response = client.messages.create(
+            model=MODEL,
+            max_tokens=MAX_TOKENS,
+            system=SYSTEM_PROMPT,
+            output_config={"effort": "low", "format": {"type": "json_schema", "schema": OUTPUT_SCHEMA}},
+            messages=[{"role": "user", "content": _prompt(slot, title, description, source_name)}],
+        )
+    except (anthropic.BadRequestError, anthropic.UnprocessableEntityError) as exc:
+        # the request itself is rejected, so retrying next run would fail the same way and block the call
+        raise Unusable(f"request rejected ({exc.status_code})") from exc
     usage = getattr(response, "usage", None)
     tokens = (getattr(usage, "input_tokens", 0) or 0, getattr(usage, "output_tokens", 0) or 0)
     if response.stop_reason in ("refusal", "max_tokens"):
@@ -168,7 +174,8 @@ def judge_pending(con, client, slot=None, limit=None, workers=4) -> dict:
         "select slot, article_id, title, description, source_name from articles").fetchall()}
     done = failed = 0
     spent = 0.0
-    with ThreadPoolExecutor(max_workers=workers) as pool:
+    pool = ThreadPoolExecutor(max_workers=workers)
+    try:
         futures = {pool.submit(judge_article, s, *texts.get((s, a), (None, None, None)), client): (s, a)
                    for s, a in pending}
         for future in as_completed(futures):
@@ -183,6 +190,8 @@ def judge_pending(con, client, slot=None, limit=None, workers=4) -> dict:
             done += 1
             spent += v.cost_usd
             log.info("%s/%s: %s (%s), $%.5f", s, a, "relevant" if v.relevant else "off-topic", v.category, v.cost_usd)
+    finally:  # on Ctrl-C, don't keep paying for queued calls whose verdicts would be thrown away
+        pool.shutdown(wait=False, cancel_futures=True)
     return {"done": done, "failed": failed, "cost_usd": spent}
 
 
