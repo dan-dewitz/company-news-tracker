@@ -1,5 +1,5 @@
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -9,7 +9,7 @@ from tracker import answer, call_summaries as cs, db
 
 GUARD_AMZN = {"label": "in_scope", "tickers": ["AMZN"], "reason": "asks about Amazon news"}
 ANSWER = {"overview": "Amazon news was mixed.", "coverage_note": "Three polls.",
-          "themes": [{"title": "Chips", "summary": "Nvidia terms.", "tone": "mixed", "article_ids": ["a1", "zzz"]}],
+          "themes": [{"title": "Chips", "summary": "Nvidia terms.", "tone": "mixed"}],
           "risks_catalysts": ["AI spending"]}
 PRICES = {"current": 220.0, "as_of": "2026-12-14", "windows": {
     w: {"start": 200.0, "change_pct": 10.0, "high": 230.0, "low": 190.0, "partial": False} for w in ("3m", "1y", "5y")}}
@@ -40,28 +40,34 @@ class Stub:
                                usage=SimpleNamespace(input_tokens=1000, output_tokens=100))
 
 
-@pytest.fixture
-def path(raw, tmp_path):
-    """A database with 3 AMZN polls, each summarized, and 1 WMT poll summarized."""
-    raw("20261215T010000Z", "AMZN", [art("a1", "Nvidia gives Amazon a year to pay", source="FT")])
-    raw("20261215T020000Z", "AMZN", [art("b1", "AWS Singapore deal")])
-    raw("20261215T030000Z", "AMZN", [art(f"c{i}", f"Deal {i}") for i in range(10)])
-    raw("20261215T040000Z", "WMT", [art("w1", "Walmart labels")])
+def summarized_db(raw, tmp_path, polls):
+    """A database where each poll (stamp, slot, article ids, summary text) is fetched and summarized."""
+    for stamp, slot, ids, _ in polls:
+        raw(stamp, slot, [art(i, f"Title {i}") for i in ids])
     p = tmp_path / "news.duckdb"
     con = db.connect(p)
     db.ensure_schema(con)
     db.rebuild(con, raw.dir)
-    for cf, ids, text in [("20261215T010000Z_AMZN.json", ["a1"], "Nvidia offered Amazon a year to pay."),
-                          ("20261215T020000Z_AMZN.json", ["b1"], "AWS signed a Singapore deal."),
-                          ("20261215T030000Z_AMZN.json", [f"c{i}" for i in range(10)], "Many deals."),
-                          ("20261215T040000Z_WMT.json", ["w1"], "Walmart adds digital labels.")]:
-        fetched, slot = con.execute("select fetched_at, slot from api_calls where call_file = ?", [cf]).fetchone()
+    for stamp, slot, ids, text in polls:
+        cf = f"{stamp}_{slot}.json"
+        fetched = con.execute("select fetched_at from api_calls where call_file = ?", [cf]).fetchone()[0]
         cs.store_summary(con, {"call_file": cf, "slot": slot, "fetched_at": fetched, "given_ids": sorted(ids),
-                               "cited_ids": ids, "n_returned": len(ids), "possibly_truncated": len(ids) == 10,
-                               "summary": text, "pub_date_min": datetime(2026, 12, 15, tzinfo=timezone.utc),
+                               "n_returned": len(ids), "possibly_truncated": len(ids) == 10, "summary": text,
+                               "summary_version": cs.SUMMARY_VERSION,
+                               "pub_date_min": datetime(2026, 12, 15, tzinfo=timezone.utc),
                                "pub_date_max": datetime(2026, 12, 15, 1, tzinfo=timezone.utc)})
     con.close()
     return p
+
+
+@pytest.fixture
+def path(raw, tmp_path):
+    """A database with 3 AMZN polls, each summarized, and 1 WMT poll summarized."""
+    return summarized_db(raw, tmp_path, [
+        ("20261215T010000Z", "AMZN", ["a1"], "Nvidia offered Amazon a year to pay."),
+        ("20261215T020000Z", "AMZN", ["b1"], "AWS signed a Singapore deal."),
+        ("20261215T030000Z", "AMZN", [f"c{i}" for i in range(10)], "Many deals."),
+        ("20261215T040000Z", "WMT", ["w1"], "Walmart adds digital labels.")])
 
 
 def run(stub, path, tmp_path, q="What has the news said about AMZN?", prices=lambda t: PRICES):
@@ -72,9 +78,6 @@ def call1_content(stub):
     return stub.calls[1]["messages"][0]["content"]
 
 
-def test_cited_ids_not_in_summaries_are_dropped(path, tmp_path):
-    out = run(Stub(GUARD_AMZN, ANSWER, "Keynes."), path, tmp_path)
-    assert out[0]["answer"]["themes"][0]["article_ids"] == ["a1"]
 
 
 def test_question_is_wrapped_and_summaries_sent(path, tmp_path):
@@ -82,7 +85,7 @@ def test_question_is_wrapped_and_summaries_sent(path, tmp_path):
     run(stub, path, tmp_path)
     c = call1_content(stub)
     assert "<user_query>" in c and "<material>" in c and "Poll at" in c
-    assert "Nvidia offered Amazon a year to pay." in c and "a1" in c
+    assert "Nvidia offered Amazon a year to pay." in c
     assert "Walmart" not in c
 
 
@@ -96,7 +99,6 @@ def test_full_flow_and_log(path, tmp_path):
     out = run(Stub(GUARD_AMZN, ANSWER, "Keynes says hello."), path, tmp_path)
     r = out[0]
     assert r["keynes"] == "Keynes says hello." and r["answer"]["overview"] and r["message"] is None
-    assert r["titles"]["a1"][0] == "Nvidia gives Amazon a year to pay" and r["titles"]["a1"][1] == "FT"
     assert r["coverage"]["n_summaries"] == 3 and r["coverage"]["n_sample"] == 1
     line = json.loads((tmp_path / "a.jsonl").read_text().splitlines()[0])
     assert line["ticker"] == "AMZN" and line["n_summaries"] == 3 and line["truncated"] is False
@@ -179,10 +181,6 @@ def test_caps_summaries_newest_first(path, tmp_path, monkeypatch):
     assert json.loads((tmp_path / "a.jsonl").read_text())["truncated"] is True
 
 
-def test_material_pairs_each_id_with_its_title(path, tmp_path):
-    stub = Stub(GUARD_AMZN, ANSWER, "Keynes.")
-    run(stub, path, tmp_path)
-    assert "a1 | Nvidia gives Amazon a year to pay" in call1_content(stub)
 
 
 # ---- final review fixes -------------------------------------------------------
@@ -224,8 +222,46 @@ def test_keynes_prompt_rules_out_targets_and_advice():
     assert "price target" in s and "holding cash" in s
 
 
-def test_citations_capped_per_theme(path, tmp_path):
-    many = dict(ANSWER, themes=[dict(ANSWER["themes"][0], article_ids=[f"c{i}" for i in range(10)])])
-    out = run(Stub(GUARD_AMZN, many, "Keynes."), path, tmp_path)
-    assert len(out[0]["answer"]["themes"][0]["article_ids"]) == answer.MAX_IDS_PER_THEME == 5
-    assert "at most 5" in answer.ANSWER_SYSTEM
+# ---- 24-hour window, no citations ---------------------------------------------
+
+UTC = timezone.utc
+
+
+def test_no_citations_in_prompt_or_schema(path, tmp_path):
+    assert "article_ids" not in str(answer.ANSWER_SCHEMA)
+    assert "cite" not in answer.ANSWER_SYSTEM.lower() and "last 24 hours" in answer.ANSWER_SYSTEM
+    stub = Stub(GUARD_AMZN, ANSWER, "Keynes.")
+    out = run(stub, path, tmp_path)
+    assert "a1 |" not in call1_content(stub) and "titles" not in out[0]
+
+
+def test_only_polls_in_last_24_hours_are_sent(raw, tmp_path):
+    p = summarized_db(raw, tmp_path, [
+        ("20261213T120000Z", "AMZN", ["o1"], "Old news."),
+        ("20261215T030000Z", "AMZN", ["c1"], "Many deals."),
+        ("20261215T040000Z", "WMT", ["w1"], "Walmart adds digital labels.")])
+    stub = Stub(GUARD_AMZN, ANSWER, "Keynes.")
+    out = run(stub, p, tmp_path)
+    c = call1_content(stub)
+    assert "Old news." not in c and "Many deals." in c
+    assert out[0]["window"] == {"start": datetime(2026, 12, 14, 4, tzinfo=UTC), "end": datetime(2026, 12, 15, 4, tzinfo=UTC)}
+    assert out[0]["coverage"]["n_summaries"] == 1
+
+
+def test_no_polls_in_window_gives_message(raw, tmp_path):
+    p = summarized_db(raw, tmp_path, [
+        ("20261213T120000Z", "AMZN", ["o1"], "Old news."),
+        ("20261215T040000Z", "WMT", ["w1"], "Walmart adds digital labels.")])
+    stub = Stub(GUARD_AMZN)
+    out = run(stub, p, tmp_path)
+    assert out[0]["message"] == "No news collected for Amazon in the last 24 hours."
+    assert out[0]["answer"] is None and len(stub.calls) == 1
+
+
+def test_window_line_format():
+    w = {"start": datetime(2026, 12, 5, 14, 5, tzinfo=UTC), "end": datetime(2026, 12, 6, 14, 5, tzinfo=UTC)}
+    assert answer.window_line(w) == "News we collected Dec 5, 9:05 AM – Dec 6, 9:05 AM ET"
+
+
+def test_title_line():
+    assert answer.title_line({"company": "Amazon"}) == "What the news said about Amazon in the last 24 hours"
