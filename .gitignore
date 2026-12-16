@@ -19,3 +19,6 @@ PROJECT_RULES.md
 # Streamlit agent skills (environment-specific symlinks)
 .agents/skills/developing-with-streamlit
 .claude/skills/developing-with-streamlit
+
+# Personal interview prep notes (keep local only)
+docs/things-to-know-for-the-interview.md
