@@ -99,7 +99,7 @@ A was picked because it acts more like an app and Streamlit is easy to use.
 
 ### Stack
 
-Python 3.12, managed with `uv`. Libraries: `duckdb`, `httpx`, `anthropic`, `streamlit`, `python-dotenv`, `pytest`. Keys live in `.env` (`NEWSDATA_API_KEY`, `ANTHROPIC_API_KEY`), with a committed `.env.example`.
+Python 3.12, managed with `uv`. Libraries: `duckdb`, `httpx`, `anthropic`, `streamlit`, `python-dotenv`, `pytest`. The NewsData key lives in `.env` (`NEWSDATA_API_KEY`); Claude calls use the `ant auth login` sign-in.
 
 ### Layout
 
