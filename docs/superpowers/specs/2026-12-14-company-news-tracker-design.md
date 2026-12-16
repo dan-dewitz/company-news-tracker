@@ -239,6 +239,8 @@ Re-judged on real data: 857 articles, 221 rejected, $0.16 plus $0.01 of re-summa
 
 **Decided (user, 2026-12-16): version 7 is good enough for now.** No further tuning. If misses matter later, the two options are: add these as `real` cases and tune again, or give every rejected article a second judgment and keep it if either says relevant (about 25% more judge calls). Re-run this eval after any change to the judge prompt or model.
 
+**Summary grounding:** designed, not built. A stronger model checks a sample of per-poll summaries against the articles they were written from. See `2026-12-16-summary-grounding-eval-design.md`.
+
 **Keynes forecasts and advice:** needed, not designed. See the open item in the Keynes design.
 
 ### README

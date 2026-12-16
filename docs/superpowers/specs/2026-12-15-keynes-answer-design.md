@@ -1,6 +1,8 @@
 # Answer + Keynes reading: Design
 
 Date: 2026-12-15
+
+*Update 2026-12-16: citations are dropped and call 1 reads only the last 24 hours of collected news; see [the 24-hour answer design](2026-12-16-24-hour-answer-design.md).*
 Extends: `2026-12-14-company-news-tracker-design.md` (the "Answering" section)
 
 ## Intent

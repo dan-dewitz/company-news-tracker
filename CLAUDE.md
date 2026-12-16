@@ -33,7 +33,7 @@ The pipeline is run by hand, never automatically: before a demo, or after a stre
 
 - It only reads `data/raw/`. It rebuilds `api_calls`, `article_calls` and `articles` from scratch on every run,
   and keeps `call_summaries` and `article_relevance`. A summary is redone only when the articles kept for its call
-  change.
+  change, or when `SUMMARY_VERSION` in `tracker/call_summaries.py` is bumped (change it with the summary prompt).
 - `--limit N` caps judge calls and summary calls, but a call is summarized only once all its articles are judged,
   so a small limit on an unjudged backlog judges a few articles and summarizes nothing.
 - Relevance: a Haiku judge (`tracker/relevance.py`, about $0.0003 an article) checks each kept article once per
@@ -57,13 +57,15 @@ The pipeline is run by hand, never automatically: before a demo, or after a stre
 - `docs/superpowers/specs/2026-12-16-answer-page-design.md`: the Streamlit answer page (`app.py`), a front end for
   `tracker.answer.ask()`. Replaces the dashboard sketch in the main spec. Built.
 - `docs/superpowers/specs/2026-12-16-24-hour-answer-design.md`: the answer covers news collected in the last 24
-  hours (by collection time, not publication time), with no citations in summaries or the answer. Not built yet.
+  hours (by collection time, not publication time), with no citations in summaries or the answer. Built.
 - `docs/superpowers/specs/2026-12-15-dedupe-call-summaries-design.md`: per-company dedup, per-call Haiku summaries,
   DuckDB tables and the pipeline dashboard. Built (`python -m tracker.pipeline`, `pipeline_monitor.py`).
 - `docs/superpowers/plans/2026-12-15-dedupe-call-summaries.md`: the build plan for that design.
 - `docs/superpowers/specs/2026-12-15-relevance-judge-design.md`: the Haiku relevance judge between dedup and
   summaries, what counts as relevant (user decisions), and its synthetic eval.
 - `docs/superpowers/plans/2026-12-15-relevance-judge.md`: the build plan for that design.
+- `docs/superpowers/specs/2026-12-16-summary-grounding-eval-design.md`: an eval that checks a sample of per-call
+  summaries against their articles with a stronger model. Designed, not built.
 
 New designs go in `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md` and their plans in
 `docs/superpowers/plans/YYYY-MM-DD-<topic>.md`. Link each new spec from the relevant section of the main spec,

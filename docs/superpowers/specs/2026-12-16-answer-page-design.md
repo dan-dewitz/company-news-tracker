@@ -1,5 +1,7 @@
 # Answer page design (Streamlit, `app.py`)
 
+*Update 2026-12-16: the article links under themes are gone and each answer covers the last 24 hours of collected news; see [the 24-hour answer design](2026-12-16-24-hour-answer-design.md).*
+
 Approved by the user 2026-12-16. Replaces the dashboard sketch in the main spec's "Dashboard (Streamlit, `app.py`)"
 section, which assumed a tone on every article.
 
