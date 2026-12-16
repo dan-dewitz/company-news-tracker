@@ -239,7 +239,18 @@ Re-judged on real data: 857 articles, 221 rejected, $0.16 plus $0.01 of re-summa
 
 **Decided (user, 2026-12-16): version 7 is good enough for now.** No further tuning. If misses matter later, the two options are: add these as `real` cases and tune again, or give every rejected article a second judgment and keep it if either says relevant (about 25% more judge calls). Re-run this eval after any change to the judge prompt or model.
 
-**Summary grounding:** designed, not built. A stronger model checks a sample of per-poll summaries against the articles they were written from. See `2026-12-16-summary-grounding-eval-design.md`.
+**Summary grounding** (`evals/run_summary_grounding.py`, design `2026-12-16-summary-grounding-eval-design.md`). Claude Sonnet 5.5 (effort medium) checks a fixed sample of current per-poll summaries, 3 per company (seed 0), against exactly the input the summarizer had: company, poll time, and each kept article's title and description. It splits each summary into claims and marks each one supported, partial or unsupported. Five scores: **fully grounded** (every claim supported), **unsupported claims** (the worst failure), **partial claims**, **claims about another company**, and **bad ids** (the judge citing an article the summary wasn't given).
+
+Baseline, 2026-12-16 (summaries from `claude-haiku-5-5`, `SUMMARY_VERSION = 2`; run `evals/results/summary_grounding_20261216T211416Z.jsonl`, $0.38): **fully grounded 22/33, unsupported claims 2 of 209, partial 14, another company 9, bad ids 0, errors 0.** Both unsupported claims were checked by hand against their articles, and in both the summary is wrong, not the judge:
+
+- `20261215T030443Z_LIN.json`: "The ETR listing is 'Xetra-style'." True, but from outside knowledge: the articles only say ETR:LIN.
+- `20261215T060459Z_WELL.json`: "The comparisons contained no new performance figures beyond those already in the company profile." There is no company profile in the input. The summarizer wrote a remark about the articles instead of reporting them.
+
+A pattern in the partials: about half are sentences like that one, where the summarizer describes the batch instead of the news: "there are no conflicting reports", "a general piece and not new company news", "the figure appears to be a typo". The prompt's "Mention conflicting reports if there are any" may invite the first kind. The rest are small stretches: a plan reported as already happening (Walmart "will be" marking down prices reported as "is offering"), a location or link the article only implies, and a speculative report stated as fact (Nvidia's Shield TV return). Another-company claims are mostly correct context (Amazon's delivery news in a Walmart summary, X-Energy in an Amazon one), not errors.
+
+An earlier run the same day (`summary_grounding_20261216T211224Z.jsonl`, $0.37) gave the judge no poll time. It marked a summary's "captured as of a 04:04 UTC poll" unsupported, so the judge now gets the poll time. Between the two runs, partials went from 11 to 14 and another-company claims from 4 to 9, on the same summaries. That is run-to-run variation in the judge, so read a small change in those counts as noise.
+
+Suggested, not yet decided: no change to the summarizer yet. If grounding matters more later, the cheapest fix is a prompt rule against remarks about the articles themselves and against facts the articles don't state. Then bump `SUMMARY_VERSION` and re-run this eval. Re-run it after any change to the summary prompt or model.
 
 **Keynes forecasts and advice:** needed, not designed. See the open item in the Keynes design.
 

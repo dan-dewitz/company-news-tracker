@@ -75,7 +75,9 @@ slot, summary, articles' ids, claims with verdicts, tokens, cost), then prints t
 `--slot`, `--seed`, `--limit`. If the database is held by the pipeline, it says so and exits, like the other readers.
 
 **Baseline.** The first run's scores, the run file, and notes on any unsupported claims (read by hand: is the judge
-or the summary wrong?) go in the main spec under "Evals", "Summary grounding".
+or the summary wrong?) go in the main spec under "Evals", "Summary grounding". *Outcome (2026-12-16): built and
+run; 22 of 33 summaries fully grounded, 2 unsupported claims, both the summary's fault. The first run found that the
+judge also needs the poll time the summarizer is given, and the judge now gets it. See the main spec.*
 
 ## Left to the builder
 

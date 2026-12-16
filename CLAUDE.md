@@ -40,6 +40,9 @@ The pipeline is run by hand, never automatically: before a demo, or after a stre
   company. Rejected ones get the outcome `off_topic` and leave the summaries. A call isn't summarized until all its
   kept articles are judged. Changing the judge prompt means bumping `PROMPT_VERSION`, which re-judges everything.
   Its eval is `evals/run_relevance.py` (live calls, about $0.05).
+- Summaries have a grounding eval: `evals/run_summary_grounding.py` has Sonnet 5.5 check 3 current summaries per
+  company against the articles they were written from (live calls, about $0.40). Re-run it after changing the
+  summary prompt or model.
 - Dedup is per company: an article is kept in the first call that returned it for that company (by article id,
   then by normalized title), and dropped from later calls. `--slot NVDA` limits summaries to one company.
 - DuckDB allows one writer or several readers. `pipeline_monitor.py` opens the database read-only only while it
@@ -65,7 +68,8 @@ The pipeline is run by hand, never automatically: before a demo, or after a stre
   summaries, what counts as relevant (user decisions), and its synthetic eval.
 - `docs/superpowers/plans/2026-12-15-relevance-judge.md`: the build plan for that design.
 - `docs/superpowers/specs/2026-12-16-summary-grounding-eval-design.md`: an eval that checks a sample of per-call
-  summaries against their articles with a stronger model. Designed, not built.
+  summaries against their articles with a stronger model. Built; baseline in the main spec.
+- `docs/superpowers/plans/2026-12-16-summary-grounding-eval.md`: the build plan for that design.
 
 New designs go in `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md` and their plans in
 `docs/superpowers/plans/YYYY-MM-DD-<topic>.md`. Link each new spec from the relevant section of the main spec,
