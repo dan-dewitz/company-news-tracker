@@ -265,3 +265,18 @@ def test_window_line_format():
 
 def test_title_line():
     assert answer.title_line({"company": "Amazon"}) == "What the news said about Amazon in the last 24 hours"
+
+
+def test_unsummarized_polls_in_window_say_so(raw, tmp_path):
+    p = summarized_db(raw, tmp_path, [
+        ("20261213T120000Z", "AMZN", ["o1"], "Old news."),
+        ("20261215T040000Z", "WMT", ["w1"], "Walmart adds digital labels.")])
+    raw("20261215T030000Z", "AMZN", [art("n1", "New, not summarized")])
+    con = db.connect(p)
+    db.rebuild(con, raw.dir)
+    con.close()
+    stub = Stub(GUARD_AMZN)
+    out = run(stub, p, tmp_path)
+    assert out[0]["message"] == ("1 poll collected for Amazon in the last 24 hours isn't summarized yet. "
+                                 "Run `python -m tracker.pipeline` to summarize it.")
+    assert len(stub.calls) == 1

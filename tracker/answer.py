@@ -204,7 +204,11 @@ def _one(question, ticker, client, db_path, get_prices):
                              "Run `python -m tracker.pipeline` to summarize the collected news.")
         return result, log
     if not summaries:
-        result["message"] = f"No news collected for {result['company']} in the last 24 hours."
+        n = cover["n_pending"]
+        result["message"] = (f"{n} poll{'s' if n != 1 else ''} collected for {result['company']} in the last 24 hours "
+                             f"{'aren' if n != 1 else 'isn'}'t summarized yet. "
+                             f"Run `python -m tracker.pipeline` to summarize {'them' if n != 1 else 'it'}."
+                             if n else f"No news collected for {result['company']} in the last 24 hours.")
         return result, log
     sent = summaries[:MAX_SUMMARIES]
     log.update(n_summaries=len(sent), truncated=len(summaries) > len(sent))
