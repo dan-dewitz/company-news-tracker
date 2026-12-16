@@ -1,8 +1,8 @@
 """DuckDB storage: the raw calls, every article in every call with its dedup outcome, and call summaries.
 
-`rebuild()` recreates every table except `call_summaries` from data/raw/ (read-only), so the derived
-tables are always exactly what the raw files and the dedup rules give. `call_summaries` is kept,
-because summaries cost money.
+`rebuild()` recreates every table except `call_summaries` and `article_relevance` from data/raw/ (read-only), so
+the derived tables are always exactly what the raw files and the dedup rules give. Those two are kept, because
+summaries and relevance verdicts cost money.
 """
 
 import json
@@ -50,8 +50,18 @@ def connect(db_path=DB_PATH, read_only=False):
     return duckdb.connect(str(db_path), read_only=read_only)
 
 
+RELEVANCE_SCHEMA = """
+create table if not exists article_relevance (
+    slot varchar, article_id varchar, relevant boolean, category varchar, reason varchar,
+    prompt_version integer, model varchar, input_tokens integer, output_tokens integer,
+    cost_usd double, judged_at timestamptz, primary key (slot, article_id)
+);
+"""
+
+
 def ensure_schema(con):
     con.execute(SUMMARY_SCHEMA)
+    con.execute(RELEVANCE_SCHEMA)
 
 
 def _text(value):

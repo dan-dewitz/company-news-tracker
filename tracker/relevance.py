@@ -7,9 +7,11 @@ See docs/superpowers/specs/2026-12-15-relevance-judge-design.md.
 """
 
 import json
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
-from tracker.call_summaries import cost_usd
+from tracker.call_summaries import cost_usd, log
 from tracker.query_guard import COMPANIES, MODEL
 
 PROMPT_VERSION = 1  # bump on any prompt change: every pair is judged again on the next run
@@ -133,3 +135,63 @@ def judge_article(slot, title, description, source_name, client) -> Verdict:
             v.output_tokens += spent[1]
             v.cost_usd = cost_usd(v.input_tokens, v.output_tokens)
         return v
+
+
+# ---- storing and applying verdicts ------------------------------------------
+
+def pairs_needing_verdict(con, slot=None) -> list[tuple[str, str]]:
+    """Kept (slot, article_id) pairs with no verdict at the current PROMPT_VERSION."""
+    return [tuple(r) for r in con.execute("""
+        select distinct ac.slot, ac.article_id from article_calls ac
+        left join article_relevance r
+          on r.slot = ac.slot and r.article_id = ac.article_id and r.prompt_version = ?
+        where ac.outcome = 'kept' and r.article_id is null and (? is null or ac.slot = ?)
+        order by ac.slot, ac.article_id
+    """, [PROMPT_VERSION, slot, slot]).fetchall()]
+
+
+def store_verdict(con, slot, article_id, v: Verdict) -> None:
+    con.execute("""
+        insert or replace into article_relevance (slot, article_id, relevant, category, reason, prompt_version,
+            model, input_tokens, output_tokens, cost_usd, judged_at)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    """, [slot, article_id, v.relevant, v.category, v.reason, PROMPT_VERSION, v.model,
+          v.input_tokens, v.output_tokens, v.cost_usd, datetime.now(timezone.utc)])
+
+
+def judge_pending(con, client, slot=None, limit=None, workers=4) -> dict:
+    """Judge every pair that needs it, a few at a time, storing each verdict as it arrives (main thread)."""
+    pending = pairs_needing_verdict(con, slot)
+    if limit is not None:
+        pending = pending[:limit]
+    texts = {(s, a): (t, d, src) for s, a, t, d, src in con.execute(
+        "select slot, article_id, title, description, source_name from articles").fetchall()}
+    done = failed = 0
+    spent = 0.0
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = {pool.submit(judge_article, s, *texts.get((s, a), (None, None, None)), client): (s, a)
+                   for s, a in pending}
+        for future in as_completed(futures):
+            s, a = futures[future]
+            try:
+                v = future.result()
+            except Exception as exc:  # network, auth, rate limit: retried on the next run
+                log.warning("%s/%s: API error: %s", s, a, exc)
+                failed += 1
+                continue
+            store_verdict(con, s, a, v)
+            done += 1
+            spent += v.cost_usd
+            log.info("%s/%s: %s (%s), $%.5f", s, a, "relevant" if v.relevant else "off-topic", v.category, v.cost_usd)
+    return {"done": done, "failed": failed, "cost_usd": spent}
+
+
+def apply_verdicts(con) -> int:
+    """Mark kept rows whose current verdict is 'not relevant' as off_topic. Returns the number of rows changed."""
+    return con.execute("""
+        update article_calls set outcome = 'off_topic'
+        where outcome = 'kept' and exists (
+            select 1 from article_relevance r
+            where r.slot = article_calls.slot and r.article_id = article_calls.article_id
+              and r.prompt_version = ? and not r.relevant)
+    """, [PROMPT_VERSION]).fetchone()[0]

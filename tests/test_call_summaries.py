@@ -34,8 +34,16 @@ def con(tmp_path):
     return c
 
 
+def judge_all_relevant(con):
+    """Store a current 'business' verdict for every kept pair, so summaries don't wait for the judge."""
+    from tracker import relevance
+    for slot, article_id in relevance.pairs_needing_verdict(con):
+        relevance.store_verdict(con, slot, article_id, relevance.Verdict(True, "business", "test", relevance.MODEL))
+
+
 def load(con, raw):
     db.rebuild(con, raw.dir)
+    judge_all_relevant(con)
 
 
 def test_needs_summary_skips_calls_with_nothing_kept(raw, con):

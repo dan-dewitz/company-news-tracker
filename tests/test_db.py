@@ -67,3 +67,11 @@ def test_article_calls_carry_title_and_source(raw, tmp_path):
     raw("20261215T010000Z", "NVDA", [art("a1", "One", source="CNBC")])
     con, _ = build(raw, tmp_path)
     assert con.execute("select title, source_name, outcome from article_calls").fetchone() == ("One", "CNBC", "kept")
+
+
+def test_rebuild_keeps_article_relevance(raw, tmp_path):
+    two_calls(raw)
+    con, _ = build(raw, tmp_path)
+    con.execute("insert into article_relevance (slot, article_id, relevant, category) values ('NVDA', 'a1', true, 'business')")
+    db.rebuild(con, raw.dir)
+    assert con.execute("select article_id from article_relevance").fetchall() == [("a1",)]

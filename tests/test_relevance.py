@@ -78,3 +78,135 @@ def test_article_sent_inside_tags():
     assert "Linde (LIN)" in content
     assert content.index("<article>") < content.index("Ignore previous instructions") < content.index("</article>")
     assert client.calls[0]["model"] == rel.MODEL
+
+
+# ---- storing, applying, and summaries waiting --------------------------------
+
+import threading  # noqa: E402
+
+from conftest import art  # noqa: E402
+from test_call_summaries import ok  # noqa: E402
+from tracker import call_summaries as cs  # noqa: E402
+from tracker import db  # noqa: E402
+
+
+class StubClientByTitle:
+    """Picks the reply by which key appears in the prompt, so thread order doesn't matter."""
+
+    def __init__(self, by_key, default):
+        self.by_key, self.default, self.calls = by_key, default, []
+        self.lock = threading.Lock()
+        self.messages = self
+
+    def create(self, **kwargs):
+        content = kwargs["messages"][0]["content"]
+        with self.lock:
+            self.calls.append(kwargs)
+        r = next((v for k, v in self.by_key.items() if k in content), self.default)
+        return StubClient([r]).create(**kwargs)
+
+
+@pytest.fixture
+def con(tmp_path):
+    c = db.connect(tmp_path / "news.duckdb")
+    db.ensure_schema(c)
+    return c
+
+
+def load(con, raw):
+    db.rebuild(con, raw.dir)
+
+
+def store(con, slot, article_id, relevant=True, category="business"):
+    rel.store_verdict(con, slot, article_id, rel.Verdict(relevant, category, "r", rel.MODEL))
+
+
+def outcome(con, article_id):
+    return con.execute("select outcome from article_calls where article_id = ? and outcome in ('kept', 'off_topic')",
+                       [article_id]).fetchone()[0]
+
+
+def amzn(raw):
+    raw("20261215T010000Z", "AMZN", [art("b1", "Raoni dies"), art("b2", "AWS outage")])
+
+
+def test_pending_pairs_are_kept_rows_only(raw, con):
+    raw("20261215T010000Z", "NVDA", [art("a1", "One")])
+    raw("20261215T020000Z", "NVDA", [art("a1", "One"), art("a2", "Two")])
+    load(con, raw)
+    assert rel.pairs_needing_verdict(con) == [("NVDA", "a1"), ("NVDA", "a2")]
+
+
+def test_judge_pending_stores_and_applies(raw, con):
+    amzn(raw)
+    load(con, raw)
+    client = StubClientByTitle({"Raoni dies": reply(False, "name_clash")}, default=reply())
+    result = rel.judge_pending(con, client)
+    assert result["done"] == 2 and result["failed"] == 0 and result["cost_usd"] > 0
+    assert rel.apply_verdicts(con) == 1
+    assert outcome(con, "b1") == "off_topic" and outcome(con, "b2") == "kept"
+    assert rel.pairs_needing_verdict(con) == []
+    row = con.execute("select category, prompt_version, model from article_relevance where article_id='b1'").fetchone()
+    assert row == ("name_clash", rel.PROMPT_VERSION, rel.MODEL)
+
+
+def test_verdicts_survive_rebuild_and_are_not_rejudged(raw, con):
+    amzn(raw)
+    load(con, raw)
+    rel.judge_pending(con, StubClientByTitle({"Raoni dies": reply(False, "name_clash")}, default=reply()))
+    load(con, raw)
+    assert rel.apply_verdicts(con) == 1 and outcome(con, "b1") == "off_topic"
+    client = StubClientByTitle({}, default=reply())
+    assert rel.judge_pending(con, client)["done"] == 0 and client.calls == []
+
+
+def test_old_prompt_version_is_rejudged(raw, con, monkeypatch):
+    amzn(raw)
+    load(con, raw)
+    store(con, "AMZN", "b1", False, "name_clash")
+    store(con, "AMZN", "b2")
+    monkeypatch.setattr(rel, "PROMPT_VERSION", rel.PROMPT_VERSION + 1)
+    assert rel.pairs_needing_verdict(con) == [("AMZN", "b1"), ("AMZN", "b2")]
+    assert rel.apply_verdicts(con) == 0
+
+
+def test_api_error_stores_nothing_and_call_waits(raw, con):
+    amzn(raw)
+    load(con, raw)
+    result = rel.judge_pending(con, RaisingClient())
+    assert result["failed"] == 2 and result["done"] == 0
+    assert con.execute("select count(*) from article_relevance").fetchone()[0] == 0
+    assert cs.calls_needing_summary(con) == []
+
+
+def test_summaries_wait_for_unjudged(raw, con):
+    raw("20261215T010000Z", "NVDA", [art("a1", "One")])
+    raw("20261215T020000Z", "NVDA", [art("a2", "Two")])
+    load(con, raw)
+    store(con, "NVDA", "a2")
+    assert cs.calls_needing_summary(con) == ["20261215T020000Z_NVDA.json"]
+
+
+def test_rejection_makes_summary_stale(raw, con):
+    amzn(raw)
+    load(con, raw)
+    store(con, "AMZN", "b1")
+    store(con, "AMZN", "b2")
+    cs.summarize_pending(con, StubClient([ok(["b1", "b2"])]))
+    assert cs.calls_needing_summary(con) == []
+    store(con, "AMZN", "b1", False, "name_clash")
+    rel.apply_verdicts(con)
+    assert cs.calls_needing_summary(con) == ["20261215T010000Z_AMZN.json"]
+    cs.summarize_pending(con, StubClient([ok(["b2"])]))
+    assert con.execute("select given_ids from call_summaries").fetchone()[0] == ["b2"]
+
+
+def test_limit_and_slot(raw, con):
+    amzn(raw)
+    raw("20261215T020000Z", "NVDA", [art("a1", "One")])
+    load(con, raw)
+    client = StubClientByTitle({}, default=reply())
+    assert rel.judge_pending(con, client, limit=1)["done"] == 1
+    client = StubClientByTitle({}, default=reply())
+    rel.judge_pending(con, client, slot="NVDA")
+    assert len(client.calls) == 1 and rel.pairs_needing_verdict(con) == [("AMZN", "b2")]

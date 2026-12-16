@@ -2,8 +2,9 @@
 
 A call happens at one moment, so its summary is a snapshot: what was newly reported about the
 company as of that call. A summary is current while its `given_ids` equal the call's kept ids and it cites at least one;
-when the dedup (or, later, the relevance judge) changes them, the call is summarized again.
-No relevance filtering happens here.
+when the dedup or the relevance judge changes them, the call is summarized again.
+Relevance is decided before this step (tracker/relevance.py): rejected articles have the outcome `off_topic` and
+are not summarized, and a call waits until every one of its kept articles has a current verdict.
 """
 
 import json
@@ -50,7 +51,8 @@ def cost_usd(input_tokens, output_tokens):
 
 
 def calls_needing_summary(con, slot=None):
-    """Call files, oldest first, with at least one kept article and no current summary."""
+    """Call files, oldest first, with at least one kept article, no current summary, and every kept article judged."""
+    from tracker import relevance  # relevance imports this module at load time
     rows = con.execute("""
         with kept as (
             select call_file, any_value(slot) as slot, list_sort(list(article_id)) as ids
@@ -61,8 +63,13 @@ def calls_needing_summary(con, slot=None):
         left join call_summaries s using (call_file)
         where (s.call_file is null or list_sort(s.given_ids) is distinct from k.ids or len(s.cited_ids) = 0)
           and (? is null or k.slot = ?)
+          and not exists (  -- wait until every kept article of the call has a current relevance verdict
+              select 1 from article_calls u
+              left join article_relevance r
+                on r.slot = u.slot and r.article_id = u.article_id and r.prompt_version = ?
+              where u.call_file = k.call_file and u.outcome = 'kept' and r.article_id is null)
         order by c.fetched_at, k.call_file
-    """, [slot, slot]).fetchall()
+    """, [slot, slot, relevance.PROMPT_VERSION]).fetchall()
     return [r[0] for r in rows]
 
 
