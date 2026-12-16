@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from conftest import art
 from tracker import db, pipeline_view
 
@@ -55,3 +57,44 @@ def test_load_funnel_db_without_derived_tables_returns_none(tmp_path):
     db.ensure_schema(con)  # a first run interrupted inside rebuild leaves only call_summaries
     con.close()
     assert pipeline_view.load_funnel(path) is None
+
+
+def test_load_rejected_lists_off_topic(raw, tmp_path):
+    from tracker import relevance
+    raw("20261215T010000Z", "AMZN", [art("b1", "Raoni dies", source="AP"), art("b2", "AWS outage")])
+    path = built(raw, tmp_path)
+    con = db.connect(path)
+    relevance.store_verdict(con, "AMZN", "b1", relevance.Verdict(False, "name_clash", "The rainforest.", None))
+    relevance.apply_verdicts(con)
+    con.close()
+    df = pipeline_view.load_rejected(path)
+    assert list(df.title) == ["Raoni dies"]
+    row = df.iloc[0]
+    assert (row.slot, row.source_name, row.category, row.reason) == ("AMZN", "AP", "name_clash", "The rainforest.")
+    assert row.call_file == "20261215T010000Z_AMZN.json"
+
+
+def test_load_funnel_without_relevance_table_returns_none(raw, tmp_path):
+    raw("20261215T010000Z", "NVDA", [art("a1", "One")])
+    path = built(raw, tmp_path)
+    con = db.connect(path)
+    con.execute("drop table article_relevance")  # a database built before the judge existed
+    con.close()
+    assert pipeline_view.load_funnel(path) is None
+    assert pipeline_view.load_rejected(path) is None
+
+
+def test_page_renders_with_rejects(raw, tmp_path, monkeypatch):
+    from streamlit.testing.v1 import AppTest
+    from tracker import relevance
+    raw("20261215T010000Z", "AMZN", [art("b1", "Raoni dies"), art("b2", "AWS outage")])
+    raw("20261215T020000Z", "NVDA", [art("a1", "One")])
+    path = built(raw, tmp_path)
+    con = db.connect(path)
+    relevance.store_verdict(con, "AMZN", "b1", relevance.Verdict(False, "name_clash", "The rainforest.", None))
+    relevance.apply_verdicts(con)
+    con.close()
+    monkeypatch.setattr(db, "DB_PATH", path)
+    at = AppTest.from_file(str(Path(__file__).resolve().parent.parent / "pipeline_monitor.py"), default_timeout=30).run()
+    assert not at.exception
+    assert any("Rejected as off-topic (1)" in h.value for h in at.subheader)

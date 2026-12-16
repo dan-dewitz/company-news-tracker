@@ -20,8 +20,15 @@ STAGES = [  # (column, label shown on the chart)
     ("duplicate_flag", "NewsData duplicate flag"),
     ("repeat_id", "Repeat (same id)"),
     ("repeat_title", "Repeat (same title)"),
-    ("kept", "Kept: first seen"),
+    ("off_topic", "Off-topic (judge)"),
+    ("kept", "Kept: first seen, not rejected"),
 ]
+REJECT_LABELS = {  # the judge's rejection categories, as shown on this page
+    "name_clash": "Name clash",
+    "location_only": "Location only",
+    "shopping_deal": "Shopping deal",
+    "list_mention": "List mention",
+}
 
 
 def et(ts):
@@ -56,9 +63,12 @@ st.caption(f"Database last written {et(datetime.fromtimestamp(mtime, timezone.ut
 totals = funnel.sum(numeric_only=True)
 with st.container(horizontal=True):
     st.metric("Articles returned", f"{int(totals.returned):,}", border=True)
-    st.metric("Kept (first seen)", f"{int(totals.kept):,}", border=True,
-              help="Unique per company, after the id and title checks")
-    st.metric("Removed as repeats", f"{int(totals.returned - totals.kept):,}", border=True)
+    st.metric("Kept", f"{int(totals.kept):,}", border=True,
+              help="Unique per company after the id and title checks, and not rejected by the relevance judge")
+    st.metric("Removed as repeats", f"{int(totals.returned - totals.kept - totals.off_topic):,}", border=True)
+    st.metric("Removed as off-topic", f"{int(totals.off_topic):,}", border=True,
+              help=f"{int(totals.unjudged):,} kept articles still wait for the judge")
+    st.metric("Judge cost", f"${totals.judge_cost_usd:.4f}", border=True)
     st.metric("Calls summarized", f"{int(totals.calls_summarized)} of {int(totals.calls_with_kept)}", border=True,
               help="Calls with at least one kept article that have a current Haiku summary")
     st.metric("Summary cost", f"${totals.cost_usd:.4f}", border=True)
@@ -66,9 +76,9 @@ with st.container(horizontal=True):
 # ---- funnel per company -----------------------------------------------------
 with st.container(border=True):
     st.subheader("Funnel per company", anchor=False)
-    st.caption("Each bar is every article the company's calls returned, split by what the dedup did with it. "
-               "A relevance check (an LLM judge for off-topic articles) is not built yet, so nothing is removed "
-               "for relevance.")
+    st.caption("Each bar is every article the company's calls returned, split by what happened to it: the dedup "
+               "removes repeats, then a Haiku judge removes articles that aren't news about the company. Articles "
+               "the judge hasn't seen yet count as kept, and their calls wait to be summarized.")
     chart_df = funnel[["slot"] + [c for c, _ in STAGES]].sort_values("slot", ascending=False)
     st.echarts_chart(
         {
@@ -82,14 +92,21 @@ with st.container(border=True):
                        for col, label in STAGES],
         },
         height=420,
-        alt="Articles each company's calls returned, split into kept and removed as repeats",
+        alt="Articles each company's calls returned, split into kept, removed as repeats and removed as off-topic",
     )
     table = funnel.rename(columns={
         "slot": "Company", "returned": "Returned", "duplicate_flag": "Dup flag", "repeat_id": "Repeat id",
-        "repeat_title": "Repeat title", "kept": "Kept", "calls_with_kept": "Calls with news",
-        "calls_summarized": "Summarized", "calls_pending": "Not yet summarized", "cost_usd": "Cost ($)"})
-    st.dataframe(table, hide_index=True, column_config={"Cost ($)": st.column_config.NumberColumn(format="%.4f")},
-                 alt="Per-company counts for each dedup step and summary coverage")
+        "repeat_title": "Repeat title", "off_topic": "Off-topic", "kept": "Kept", "unjudged": "Unjudged",
+        "not_judged": "Not judged (kept)", "calls_with_kept": "Calls with news", "calls_summarized": "Summarized",
+        "calls_pending": "Not yet summarized", "judge_cost_usd": "Judge cost ($)", "cost_usd": "Summary cost ($)"})
+    st.dataframe(table, hide_index=True,
+                 column_config={
+                     "Judge cost ($)": st.column_config.NumberColumn(format="%.4f"),
+                     "Summary cost ($)": st.column_config.NumberColumn(format="%.4f"),
+                     "Not judged (kept)": st.column_config.NumberColumn(
+                         help="The judge refused or failed twice, so the article was kept unjudged"),
+                 },
+                 alt="Per-company counts for each dedup and relevance step and summary coverage")
 
 # ---- title-based drops ------------------------------------------------------
 drops = pipeline_view.load_title_drops()
@@ -105,6 +122,28 @@ with st.container(border=True):
             "dropped_source": "Removed source", "matched_source": "Kept source",
             "dropped_call": "Removed from call (ET)", "matched_call": "Kept in call (ET)"}),
             hide_index=True, alt="Articles removed because their title matched one already kept")
+
+# ---- relevance rejects --------------------------------------------------------
+rejected = pipeline_view.load_rejected()
+with st.container(border=True):
+    st.subheader(f"Rejected as off-topic ({0 if rejected is None else len(rejected)})", anchor=False)
+    st.caption("Articles the relevance judge decided aren't news about the company. Check these: the rule is "
+               "\"when unsure, keep it\", so real news here is a judge mistake.")
+    if rejected is not None and not rejected.empty:
+        with st.container(horizontal=True, vertical_alignment="bottom"):
+            company = st.selectbox("Company", ["All companies", *sorted(rejected.slot.unique())],
+                                   key="rejected_company")
+            categories = st.pills("Reason", list(REJECT_LABELS), format_func=REJECT_LABELS.get,
+                                  selection_mode="multi", default=list(REJECT_LABELS), key="rejected_categories")
+        shown = rejected[rejected.category.isin(categories)]
+        if company != "All companies":
+            shown = shown[shown.slot == company]
+        shown = shown.assign(call_file=shown.call_file.map(call_time),
+                             category=shown.category.map(lambda c: REJECT_LABELS.get(c, c)))
+        st.dataframe(
+            shown.rename(columns={"slot": "Company", "title": "Title", "source_name": "Source",
+                                  "category": "Reason", "reason": "Judge's explanation", "call_file": "Call (ET)"}),
+            hide_index=True, alt="Articles the relevance judge rejected, with its reason for each")
 
 # ---- summaries for one company -----------------------------------------------
 with st.container(border=True):

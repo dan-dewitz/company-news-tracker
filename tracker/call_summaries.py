@@ -50,8 +50,11 @@ def cost_usd(input_tokens, output_tokens):
     return (input_tokens * PRICE_IN + output_tokens * PRICE_OUT) / 1_000_000
 
 
-def calls_needing_summary(con, slot=None):
-    """Call files, oldest first, with at least one kept article, no current summary, and every kept article judged."""
+def calls_needing_summary(con, slot=None, include_waiting=False):
+    """Call files, oldest first, with at least one kept article, no current summary, and every kept article judged.
+
+    include_waiting=True also lists calls still waiting for the relevance judge (for the funnel's pending count).
+    """
     from tracker import relevance  # relevance imports this module at load time
     rows = con.execute("""
         with kept as (
@@ -63,13 +66,13 @@ def calls_needing_summary(con, slot=None):
         left join call_summaries s using (call_file)
         where (s.call_file is null or list_sort(s.given_ids) is distinct from k.ids or len(s.cited_ids) = 0)
           and (? is null or k.slot = ?)
-          and not exists (  -- wait until every kept article of the call has a current relevance verdict
+          and (? or not exists (  -- wait until every kept article of the call has a current relevance verdict
               select 1 from article_calls u
               left join article_relevance r
                 on r.slot = u.slot and r.article_id = u.article_id and r.prompt_version = ?
-              where u.call_file = k.call_file and u.outcome = 'kept' and r.article_id is null)
+              where u.call_file = k.call_file and u.outcome = 'kept' and r.article_id is null))
         order by c.fetched_at, k.call_file
-    """, [slot, slot, relevance.PROMPT_VERSION]).fetchall()
+    """, [slot, slot, include_waiting, relevance.PROMPT_VERSION]).fetchall()
     return [r[0] for r in rows]
 
 

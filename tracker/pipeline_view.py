@@ -11,6 +11,7 @@ from tracker import db, pipeline
 
 
 def _read(db_path, fn):
+    db_path = db.DB_PATH if db_path is None else db_path  # resolved at call time, so tests can point it elsewhere
     if not Path(db_path).exists():
         return None
     try:
@@ -25,11 +26,11 @@ def _read(db_path, fn):
         con.close()
 
 
-def load_funnel(db_path=db.DB_PATH):
+def load_funnel(db_path=None):
     return _read(db_path, pipeline.funnel)
 
 
-def load_title_drops(db_path=db.DB_PATH):
+def load_title_drops(db_path=None):
     return _read(db_path, lambda con: con.execute("""
         select d.slot, d.title as dropped_title, m.title as matched_title,
                d.source_name as dropped_source, m.source_name as matched_source,
@@ -41,7 +42,18 @@ def load_title_drops(db_path=db.DB_PATH):
     """).df())
 
 
-def load_summaries(db_path=db.DB_PATH, slot=None):
+def load_rejected(db_path=None):
+    """Articles the relevance judge rejected, with its category and reason, for checking by eye."""
+    return _read(db_path, lambda con: con.execute("""
+        select ac.slot, ac.title, ac.source_name, r.category, r.reason, ac.call_file
+        from article_calls ac
+        join article_relevance r on r.slot = ac.slot and r.article_id = ac.article_id
+        where ac.outcome = 'off_topic'
+        order by ac.slot, ac.call_file, ac.position
+    """).df())
+
+
+def load_summaries(db_path=None, slot=None):
     return _read(db_path, lambda con: con.execute("""
         select call_file, fetched_at, pub_date_min, pub_date_max, len(given_ids) as n_articles,
                len(cited_ids) as n_cited, possibly_truncated, summary, cost_usd
@@ -49,7 +61,7 @@ def load_summaries(db_path=db.DB_PATH, slot=None):
     """, [slot]).df())
 
 
-def last_run(db_path=db.DB_PATH):
+def last_run(db_path=None):
     """The database file's last change: when the pipeline last wrote to it."""
-    p = Path(db_path)
+    p = Path(db.DB_PATH if db_path is None else db_path)
     return p.stat().st_mtime if p.exists() else None
