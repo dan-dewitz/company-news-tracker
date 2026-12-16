@@ -10,9 +10,30 @@ All collected data is in `data/`, which is gitignored and so exists only on this
 - `data/probes/*.json`: responses from one-off `probe.py` calls. `fetch.py` counts these toward the credit budget.
 - `data/rotation_state.json`: the collector's position in its query rotation.
 - `logs/fetch.log`: the collector's log.
+- `data/news.duckdb`: the database built from the raw files by the pipeline (below). Everything in it except
+  `call_summaries` can be rebuilt at any time; summaries cost Haiku calls, so they're kept between runs.
+- `logs/pipeline.log`: the pipeline's summary log, including failed summary calls.
 
 The raw files can't be rebuilt: past news can't be fetched again, and every call costs API credits.
 Never delete, rewrite or move files in `data/raw/` or `data/probes/`. Treat them as append-only.
+
+## Running the pipeline
+
+The pipeline is run by hand, never automatically: before a demo, or after a stretch of collection.
+
+```bash
+.venv/bin/python -m tracker.pipeline --no-summaries   # load data/raw/ into DuckDB and dedup (free)
+.venv/bin/python -m tracker.pipeline --limit 3        # then try a few Haiku summaries
+.venv/bin/python -m tracker.pipeline                  # summarize every call still missing one
+.venv/bin/streamlit run pipeline_monitor.py           # the funnel from raw articles to summaries
+```
+
+- It only reads `data/raw/`. It rebuilds `api_calls`, `article_calls` and `articles` from scratch on every run,
+  and keeps `call_summaries`. A summary is redone only when the articles kept for its call change.
+- Dedup is per company: an article is kept in the first call that returned it for that company (by article id,
+  then by normalized title), and dropped from later calls. `--slot NVDA` limits summaries to one company.
+- DuckDB allows one writer or several readers. Close `pipeline_monitor.py` before running it; if it's open, the
+  command says the database is in use.
 
 ## Where the design docs live
 
