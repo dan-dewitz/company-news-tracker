@@ -10,6 +10,18 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 
+@pytest.fixture(autouse=True)
+def _pipeline_log_in_tmp(tmp_path, monkeypatch):
+    """Keep tests out of the real logs/pipeline.log: log to a temp file, drop the handler afterwards."""
+    from tracker import call_summaries
+
+    monkeypatch.setattr(call_summaries, "LOG_PATH", tmp_path / "pipeline.log")
+    yield
+    for handler in list(call_summaries.log.handlers):
+        call_summaries.log.removeHandler(handler)
+        handler.close()
+
+
 def art(id, title="", duplicate=False, published="2026-12-15T10:00:00Z", source="Example", desc="d"):
     return {"id": id, "title": title, "meta_description": desc, "url": f"https://x/{id}",
             "published_at": published, "duplicate": duplicate, "language": "en",

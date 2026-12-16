@@ -125,7 +125,9 @@ Yahoo prices, both calls on Haiku 5.5. The guard was skipped. What it showed:
 - **Relevance is a real problem in the data**, not just in principle: call 1 put 15 articles in an
   "Off-topic mentions: Amazon rainforest and retail deals" theme. See the next section.
 
-## Open: relevance before call 1 (2026-12-15)
+## Solved: relevance before call 1 (2026-12-15)
+
+*Solved 2026-12-16 by the Haiku relevance judge (`2026-12-15-relevance-judge-design.md`, prompt version 7, accepted by the user): rejected articles are marked `off_topic` and never reach a call summary, so call 1 doesn't see them. The original note follows.*
 
 Step 2 currently sends every article whose title matched the company search, so off-topic matches (a shooting outside a Walmart, Linde as a surname, Amazon the rainforest) can reach the answer and be cited. The 2026-12-15 try-out confirmed it: about 15 of AMZN's 119 articles were off-topic (the rainforest, shopping deals), and call 1 spent output on a theme for them. A relevance filter is needed before call 1. Not designed yet; the main spec's per-(article, ticker) Claude check is the starting point. The plan has no task for it yet.
 
