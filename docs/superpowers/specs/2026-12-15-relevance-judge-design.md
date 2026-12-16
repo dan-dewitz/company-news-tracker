@@ -3,6 +3,9 @@
 Date: 2026-12-15
 Extends: `2026-12-15-dedupe-call-summaries-design.md` (fills its "Room for the relevance judge" section) and the
 main spec's "Answering" section (`2026-12-14-company-news-tracker-design.md`, "Relevance first, once per article").
+Status (2026-12-16): built and running on real data with `PROMPT_VERSION = 7`. The user judged its performance good
+enough for now (2026-12-16), short of the 0-lost target below. Scores, real-data results and known misses are in the
+main spec under "Evals", "Relevance judge".
 
 ## Intent
 
@@ -192,7 +195,8 @@ Built the same way as the query guard eval.
   `--no-summaries` making no Claude calls.
 - **Baseline**: the first full run's scores go in the main spec's "Evals" section with the run file, like the query
   guard baseline. **Target before running on real data: 0 real news wrongly rejected.** Noise let through is
-  reported but has no hard target.
+  reported but has no hard target. *Outcome: version 7 loses 2 of 165 eval cases; the user accepted it as good enough
+  (2026-12-16).*
 
 ### Cost
 

@@ -55,7 +55,7 @@ The design below is the target. The build so far took a different order: collect
 | Layout | `tracker/` modules for each step | `fetch.py`, `probe.py`, `collection.py`, `monitor.py`, `tracker/query_guard.py` | Built as each need came up. | The layout below is the target; the README describes what was actually built. |
 | Polling | 2 calls per tick to `/api/2/news` | 2 calls per tick, alternating `/news` and `/market` once per pass | User decision, see probe findings. | Keep. |
 | Tone | Claude score per (article, ticker) | NewsData's free `ai.sentiment` label per article | Free and already in every response. | Open: see the Tone section. |
-| Relevance | Claude check per (article, ticker) | Haiku judge in `tracker/relevance.py`, run by the pipeline | Built (2026-12-16). Not yet run on real data. | Design: `2026-12-15-relevance-judge-design.md`. Baseline under "Evals". |
+| Relevance | Claude check per (article, ticker) | Haiku judge in `tracker/relevance.py`, run by the pipeline | Built and run on all articles (2026-12-16, prompt version 7). Accepted by the user as good enough for now. | Design: `2026-12-15-relevance-judge-design.md`. Baseline under "Evals". |
 | Answering | Per-call summaries, then an answer | Not built | | First version: all of a company's articles in one prompt, to measure cost (Keynes design). Then per-call summaries: drop duplicates within each batch of 10 and summarize what that call saw, which is a snapshot of one point in time and keeps the context small for busy companies without RAG. |
 | Dashboard | Answer dashboard (`app.py`) | `monitor.py`, a collection monitor (calls, failures, new articles per company, query versions) | Needed first to watch collection. | Answer view still to come. |
 | CLI | `tracker poll / ask / stats` | `fetch.py` run by a bash loop; no `ask` yet | | `python -m tracker.answer` (Keynes plan). |
@@ -235,7 +235,7 @@ Eval (run `evals/results/relevance_20261216T161007Z.jsonl`, $0.03): **real news 
 
 Re-judged on real data: 857 articles, 221 rejected, $0.16 plus $0.01 of re-summaries. It now keeps the Nvidia trade-deal and smuggling stories, Harry Dent, AstraZeneca vs Eli Lilly, Pichai and Modi, NextEra's settlement, and "Amazon's 30-minute delivery reaches 300 U.S. communities" (which v4 had rejected). Rejections that still look like misses: former employees and heirs (an ex-Google founder of a farm business, a former ExxonMobil Upstream president joining an advisory board, a Walmart heir at Windsor Castle), Jensen Huang missing a Trump dinner, "the Nvidia scandal" opinion piece, a $400K Walmart refund scam, and a Walmart coat drive with a fire department.
 
-Suggested, not yet decided: the remaining misses are mostly the "people who work or worked there" rule, which Haiku follows unevenly. Options: add these as `real` cases and tune again, or give every rejected article a second judgment and keep it if either says relevant (about 25% more judge calls). Re-run this eval after any change to the judge prompt or model.
+**Decided (user, 2026-12-16): version 7 is good enough for now.** No further tuning. If misses matter later, the two options are: add these as `real` cases and tune again, or give every rejected article a second judgment and keep it if either says relevant (about 25% more judge calls). Re-run this eval after any change to the judge prompt or model.
 
 **Keynes forecasts and advice:** needed, not designed. See the open item in the Keynes design.
 
