@@ -98,3 +98,17 @@ def test_page_renders_with_rejects(raw, tmp_path, monkeypatch):
     at = AppTest.from_file(str(Path(__file__).resolve().parent.parent / "pipeline_monitor.py"), default_timeout=30).run()
     assert not at.exception
     assert any("Rejected as off-topic (1)" in h.value for h in at.subheader)
+
+
+def test_call_table_has_no_cited_column(raw, tmp_path, monkeypatch):
+    from streamlit.testing.v1 import AppTest
+    raw("20261215T010000Z", "NVDA", [art("a1", "One")])
+    path = built(raw, tmp_path)
+    con = db.connect(path)
+    con.execute("insert into call_summaries (call_file, slot, summary, given_ids, possibly_truncated) "
+                "values ('20261215T010000Z_NVDA.json', 'NVDA', 'S', ['a1'], false)")
+    con.close()
+    assert "n_cited" not in pipeline_view.load_summaries(path, "NVDA").columns
+    monkeypatch.setattr(db, "DB_PATH", path)
+    at = AppTest.from_file(str(Path(__file__).resolve().parent.parent / "pipeline_monitor.py"), default_timeout=30).run()
+    assert not at.exception

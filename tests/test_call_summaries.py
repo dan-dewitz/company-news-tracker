@@ -23,8 +23,8 @@ class StubClient:
                                usage=SimpleNamespace(input_tokens=1000, output_tokens=200))
 
 
-def ok(ids=("a1",), summary="Something happened."):
-    return ({"summary": summary, "article_ids": list(ids)}, "end_turn")
+def ok(summary="Something happened."):
+    return ({"summary": summary}, "end_turn")
 
 
 @pytest.fixture
@@ -56,10 +56,10 @@ def test_needs_summary_skips_calls_with_nothing_kept(raw, con):
 def test_summary_stored_with_ids_and_cost(raw, con):
     raw("20261215T010000Z", "NVDA", [art("a1", "One"), art("a2", "Two")])
     load(con, raw)
-    result = cs.summarize_pending(con, StubClient([ok(["a1", "zzz"])]))
+    result = cs.summarize_pending(con, StubClient([ok()]))
     assert result["done"] == 1
-    row = con.execute("select given_ids, cited_ids, summary, cost_usd, model from call_summaries").fetchone()
-    assert row[0] == ["a1", "a2"] and row[1] == ["a1"] and row[2] == "Something happened."
+    row = con.execute("select given_ids, summary_version, summary, cost_usd, model from call_summaries").fetchone()
+    assert row[0] == ["a1", "a2"] and row[1] == cs.SUMMARY_VERSION and row[2] == "Something happened."
     assert row[3] == pytest.approx(cs.cost_usd(1000, 200)) and row[4] == cs.MODEL
 
 
@@ -76,7 +76,7 @@ def test_stale_summary_redone(raw, con):
     raw("20261215T010000Z", "NVDA", [art("a1", "One")])
     load(con, raw)
     cs.store_summary(con, {"call_file": "20261215T010000Z_NVDA.json", "slot": "NVDA", "given_ids": ["old"],
-                           "cited_ids": [], "summary": "old"})
+                           "summary": "old", "summary_version": cs.SUMMARY_VERSION})
     assert cs.calls_needing_summary(con) == ["20261215T010000Z_NVDA.json"]
 
 
@@ -94,7 +94,7 @@ def test_failure_midway_keeps_earlier_summaries(raw, con):
     for h, aid in (("01", "a1"), ("02", "a2"), ("03", "a3")):
         raw(f"20261215T{h}0000Z", "NVDA", [art(aid, aid)])
     load(con, raw)
-    client = StubClient([ok(["a1"]), ("bad", "end_turn"), ok(["a3"])])
+    client = StubClient([ok(), ("bad", "end_turn"), ok()])
     result = cs.summarize_pending(con, client)
     assert (result["done"], result["failed"]) == (2, 1)
     assert con.execute("select count(*) from call_summaries").fetchone()[0] == 2
@@ -116,7 +116,7 @@ def test_possibly_truncated(raw, con):
     raw("20261215T010000Z", "NVDA", [art(f"a{i}", f"T{i}") for i in range(10)])
     raw("20261215T020000Z", "NVDA", [art("a0", "T0")] + [art(f"b{i}", f"U{i}") for i in range(9)])
     load(con, raw)
-    cs.summarize_pending(con, StubClient([ok(["a0", "b0"])]))
+    cs.summarize_pending(con, StubClient([ok()]))
     got = dict(con.execute("select call_file, possibly_truncated from call_summaries").fetchall())
     assert got == {"20261215T010000Z_NVDA.json": True, "20261215T020000Z_NVDA.json": False}
 
@@ -144,20 +144,8 @@ def test_cost_usd():
     assert cs.cost_usd(1_000_000, 1_000_000) == pytest.approx(0.60)
 
 
-def test_summary_citing_nothing_is_a_failure(raw, con):
-    raw("20261215T010000Z", "NVDA", [art("a1", "One")])
-    load(con, raw)
-    for cited in ([], ["zzz"]):  # nothing cited, or only ids it wasn't given
-        assert cs.summarize_call(con, "20261215T010000Z_NVDA.json", StubClient([ok(cited)])) is None
-    assert con.execute("select count(*) from call_summaries").fetchone()[0] == 0
 
 
-def test_stored_summary_citing_nothing_is_redone(raw, con):
-    raw("20261215T010000Z", "NVDA", [art("a1", "One")])
-    load(con, raw)
-    cs.store_summary(con, {"call_file": "20261215T010000Z_NVDA.json", "slot": "NVDA", "given_ids": ["a1"],
-                           "cited_ids": [], "summary": "cut off and a"})
-    assert cs.calls_needing_summary(con) == ["20261215T010000Z_NVDA.json"]
 
 
 # ---- loading summaries for the answer step ------------------------------------
@@ -168,9 +156,8 @@ def three_nvda(raw, con, summarize=2, truncated_first=False):
     raw("20261215T020000Z", "NVDA", [art("b1", "Bee")])
     raw("20261215T030000Z", "NVDA", [art("c1", "Cee")])
     load(con, raw)
-    for cf, cited in list(zip(["20261215T010000Z_NVDA.json", "20261215T020000Z_NVDA.json"],
-                              [["a1"], ["b1"]]))[:summarize]:
-        row = cs.summarize_call(con, cf, StubClient([ok(cited)]))
+    for cf in ["20261215T010000Z_NVDA.json", "20261215T020000Z_NVDA.json"][:summarize]:
+        row = cs.summarize_call(con, cf, StubClient([ok()]))
         cs.store_summary(con, row)
 
 
@@ -178,9 +165,9 @@ def test_current_summaries_newest_first(raw, con):
     three_nvda(raw, con)
     got = cs.current_summaries(con, "NVDA")
     assert [s["call_file"] for s in got] == ["20261215T020000Z_NVDA.json", "20261215T010000Z_NVDA.json"]
-    assert got[0]["cited_ids"] == ["b1"] and got[0]["summary"] == "Something happened."
+    assert got[0]["n_articles"] == 1 and got[0]["summary"] == "Something happened."
     assert set(got[0]) == {"call_file", "fetched_at", "pub_date_min", "pub_date_max", "possibly_truncated",
-                           "cited_ids", "summary"}
+                           "n_articles", "summary"}
 
 
 def test_current_summaries_only_this_slot(raw, con):
@@ -191,7 +178,7 @@ def test_current_summaries_only_this_slot(raw, con):
 def test_stale_summary_not_current(raw, con):
     three_nvda(raw, con, summarize=0)
     cs.store_summary(con, {"call_file": "20261215T010000Z_NVDA.json", "slot": "NVDA", "given_ids": ["old"],
-                           "cited_ids": ["old"], "summary": "old"})
+                           "summary": "old", "summary_version": cs.SUMMARY_VERSION})
     assert cs.current_summaries(con, "NVDA") == []
 
 
@@ -200,34 +187,89 @@ def test_summary_without_kept_articles_not_current(raw, con):
     raw("20261215T020000Z", "NVDA", [art("a1", "One")])  # all repeat_id: nothing kept
     load(con, raw)
     cs.store_summary(con, {"call_file": "20261215T020000Z_NVDA.json", "slot": "NVDA", "given_ids": [],
-                           "cited_ids": ["a1"], "summary": "left over"})
+                           "summary": "left over", "summary_version": cs.SUMMARY_VERSION})
     assert cs.current_summaries(con, "NVDA") == []
 
 
-def test_uncited_summary_not_current(raw, con):
-    three_nvda(raw, con, summarize=0)
-    cs.store_summary(con, {"call_file": "20261215T010000Z_NVDA.json", "slot": "NVDA", "given_ids": ["a1"],
-                           "cited_ids": [], "summary": "cut off"})
-    assert cs.current_summaries(con, "NVDA") == []
 
 
 def test_limit(raw, con):
     three_nvda(raw, con)
-    cs.store_summary(con, cs.summarize_call(con, "20261215T030000Z_NVDA.json", StubClient([ok(["c1"])])))
+    cs.store_summary(con, cs.summarize_call(con, "20261215T030000Z_NVDA.json", StubClient([ok()])))
     got = cs.current_summaries(con, "NVDA", limit=2)
     assert [s["call_file"][:16] for s in got] == ["20261215T030000Z", "20261215T020000Z"]
 
 
 def test_coverage_counts(raw, con):
     three_nvda(raw, con, truncated_first=True)  # call 1 has 10 new articles -> possibly_truncated
-    first = cs.summarize_call(con, "20261215T010000Z_NVDA.json", StubClient([ok(["a0", "a1"])]))
+    first = cs.summarize_call(con, "20261215T010000Z_NVDA.json", StubClient([ok()]))
     cs.store_summary(con, first)
     got = cs.coverage(con, "NVDA")
     latest = con.execute("select fetched_at from api_calls where call_file = '20261215T020000Z_NVDA.json'").fetchone()[0]
-    assert got == {"n_summaries": 2, "n_pending": 1, "n_sample": 1, "latest_poll": latest, "n_articles": 3}
+    assert got == {"n_summaries": 2, "n_pending": 1, "n_sample": 1, "latest_poll": latest, "n_articles": 11}
 
 
 def test_coverage_counts_calls_waiting_for_the_judge(raw, con):
     raw("20261215T010000Z", "NVDA", [art("a1", "One")])
     db.rebuild(con, raw.dir)  # no verdicts stored: the call waits for the judge
     assert cs.coverage(con, "NVDA")["n_pending"] == 1
+
+
+# ---- no citations, versions, collection-time window ---------------------------
+
+def test_summary_has_no_citations(raw, con):
+    raw("20261215T010000Z", "NVDA", [art("a1", "One")])
+    load(con, raw)
+    row = cs.summarize_call(con, "20261215T010000Z_NVDA.json", StubClient([ok()]))
+    assert "cited_ids" not in row and row["summary_version"] == cs.SUMMARY_VERSION
+    assert "article_ids" not in cs.OUTPUT_SCHEMA["properties"] and "article_ids" not in cs.SYSTEM_PROMPT
+
+
+def test_blank_summary_is_a_failure(raw, con):
+    raw("20261215T010000Z", "NVDA", [art("a1", "One")])
+    load(con, raw)
+    assert cs.summarize_call(con, "20261215T010000Z_NVDA.json", StubClient([({"summary": "  "}, "end_turn")])) is None
+    assert con.execute("select count(*) from call_summaries").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("version", [1, None])
+def test_old_version_summary_is_redone_and_not_current(raw, con, version):
+    raw("20261215T010000Z", "NVDA", [art("a1", "One")])
+    load(con, raw)
+    cs.store_summary(con, {"call_file": "20261215T010000Z_NVDA.json", "slot": "NVDA", "given_ids": ["a1"],
+                           "summary": "cited", "summary_version": version})
+    assert cs.calls_needing_summary(con) == ["20261215T010000Z_NVDA.json"]
+    assert cs.current_summaries(con, "NVDA") == []
+
+
+def fetched(con, call_file):
+    return con.execute("select fetched_at from api_calls where call_file = ?", [call_file]).fetchone()[0]
+
+
+def test_since_filters_current_and_pending(raw, con):
+    three_nvda(raw, con)
+    since = fetched(con, "20261215T020000Z_NVDA.json")
+    assert [s["call_file"] for s in cs.current_summaries(con, "NVDA", since=since)] == ["20261215T020000Z_NVDA.json"]
+    assert cs.coverage(con, "NVDA", since)["n_pending"] == 1
+    assert cs.calls_needing_summary(con, since=since) == ["20261215T030000Z_NVDA.json"]
+
+
+def test_since_boundary_is_inclusive(raw, con):
+    three_nvda(raw, con)
+    since = fetched(con, "20261215T010000Z_NVDA.json")
+    assert len(cs.current_summaries(con, "NVDA", since=since)) == 2
+
+
+def test_current_summary_counts_articles(raw, con):
+    three_nvda(raw, con)
+    assert [s["n_articles"] for s in cs.current_summaries(con, "NVDA")] == [1, 1]
+    assert cs.coverage(con, "NVDA")["n_articles"] == 2
+
+
+def test_window_end_is_newest_poll_of_any_company(raw, con):
+    db.rebuild(con, raw.dir)
+    assert cs.window_end(con) is None
+    raw("20261215T010000Z", "NVDA", [art("a1", "One")])
+    raw("20261215T050000Z", "WMT", [art("w1", "Labels")])
+    load(con, raw)
+    assert cs.window_end(con) == fetched(con, "20261215T050000Z_WMT.json")

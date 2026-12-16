@@ -41,8 +41,9 @@ create table if not exists call_summaries (
     pub_date_min timestamptz, pub_date_max timestamptz,
     given_ids varchar[], cited_ids varchar[], n_returned integer, possibly_truncated boolean,
     summary varchar, model varchar, input_tokens integer, output_tokens integer,
-    cost_usd double, summarized_at timestamptz
+    cost_usd double, summarized_at timestamptz, summary_version integer
 );
+alter table call_summaries add column if not exists summary_version integer;
 """
 
 

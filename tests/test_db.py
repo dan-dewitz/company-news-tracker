@@ -75,3 +75,17 @@ def test_rebuild_keeps_article_relevance(raw, tmp_path):
     con.execute("insert into article_relevance (slot, article_id, relevant, category) values ('NVDA', 'a1', true, 'business')")
     db.rebuild(con, raw.dir)
     assert con.execute("select article_id from article_relevance").fetchall() == [("a1",)]
+
+
+def test_ensure_schema_adds_version_column(tmp_path):
+    con = db.connect(tmp_path / "old.duckdb")
+    con.execute("""create table call_summaries (
+        call_file varchar primary key, slot varchar, fetched_at timestamptz,
+        pub_date_min timestamptz, pub_date_max timestamptz,
+        given_ids varchar[], cited_ids varchar[], n_returned integer, possibly_truncated boolean,
+        summary varchar, model varchar, input_tokens integer, output_tokens integer,
+        cost_usd double, summarized_at timestamptz)""")
+    con.execute("insert into call_summaries (call_file, slot, summary) values ('x.json', 'NVDA', 'hi')")
+    db.ensure_schema(con)
+    db.ensure_schema(con)
+    assert con.execute("select summary, summary_version from call_summaries").fetchall() == [("hi", None)]

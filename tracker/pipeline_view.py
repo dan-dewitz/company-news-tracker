@@ -56,7 +56,7 @@ def load_rejected(db_path=None):
 def load_summaries(db_path=None, slot=None):
     return _read(db_path, lambda con: con.execute("""
         select call_file, fetched_at, pub_date_min, pub_date_max, len(given_ids) as n_articles,
-               len(cited_ids) as n_cited, possibly_truncated, summary, cost_usd
+               possibly_truncated, summary, cost_usd
         from call_summaries where slot = ? order by fetched_at desc nulls last, call_file desc
     """, [slot]).df())
 
