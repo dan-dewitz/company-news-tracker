@@ -85,7 +85,7 @@ st.title("What has the news said?")
 st.caption("Answers come from summaries of the news collected for each company, with Yahoo prices.")
 
 st.pills("Company", list(COMPANIES), key="pick", on_change=fill_question,
-         help=", ".join(f"{t}: {name}" for t, name in COMPANIES.items()))
+         format_func=lambda t: f"{COMPANIES[t]} ({t})")
 with st.form("ask_form", border=False):
     st.text_input("Your question", key="question", placeholder="What has the news said about AMZN?")
     submitted = st.form_submit_button("Ask", type="primary", icon=":material/search:")
