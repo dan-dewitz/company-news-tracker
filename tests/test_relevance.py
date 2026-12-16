@@ -192,12 +192,12 @@ def test_rejection_makes_summary_stale(raw, con):
     load(con, raw)
     store(con, "AMZN", "b1")
     store(con, "AMZN", "b2")
-    cs.summarize_pending(con, StubClient([ok(["b1", "b2"])]))
+    cs.summarize_pending(con, StubClient([ok()]))
     assert cs.calls_needing_summary(con) == []
     store(con, "AMZN", "b1", False, "name_clash")
     rel.apply_verdicts(con)
     assert cs.calls_needing_summary(con) == ["20261215T010000Z_AMZN.json"]
-    cs.summarize_pending(con, StubClient([ok(["b2"])]))
+    cs.summarize_pending(con, StubClient([ok()]))
     assert con.execute("select given_ids from call_summaries").fetchone()[0] == ["b2"]
 
 
