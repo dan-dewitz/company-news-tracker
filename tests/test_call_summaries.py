@@ -108,7 +108,7 @@ def test_possibly_truncated(raw, con):
     raw("20261215T010000Z", "NVDA", [art(f"a{i}", f"T{i}") for i in range(10)])
     raw("20261215T020000Z", "NVDA", [art("a0", "T0")] + [art(f"b{i}", f"U{i}") for i in range(9)])
     load(con, raw)
-    cs.summarize_pending(con, StubClient([ok()]))
+    cs.summarize_pending(con, StubClient([ok(["a0", "b0"])]))
     got = dict(con.execute("select call_file, possibly_truncated from call_summaries").fetchall())
     assert got == {"20261215T010000Z_NVDA.json": True, "20261215T020000Z_NVDA.json": False}
 
@@ -134,3 +134,19 @@ def test_articles_sent_inside_tags(raw, con):
 
 def test_cost_usd():
     assert cs.cost_usd(1_000_000, 1_000_000) == pytest.approx(0.60)
+
+
+def test_summary_citing_nothing_is_a_failure(raw, con):
+    raw("20261215T010000Z", "NVDA", [art("a1", "One")])
+    load(con, raw)
+    for cited in ([], ["zzz"]):  # nothing cited, or only ids it wasn't given
+        assert cs.summarize_call(con, "20261215T010000Z_NVDA.json", StubClient([ok(cited)])) is None
+    assert con.execute("select count(*) from call_summaries").fetchone()[0] == 0
+
+
+def test_stored_summary_citing_nothing_is_redone(raw, con):
+    raw("20261215T010000Z", "NVDA", [art("a1", "One")])
+    load(con, raw)
+    cs.store_summary(con, {"call_file": "20261215T010000Z_NVDA.json", "slot": "NVDA", "given_ids": ["a1"],
+                           "cited_ids": [], "summary": "cut off and a"})
+    assert cs.calls_needing_summary(con) == ["20261215T010000Z_NVDA.json"]

@@ -1,7 +1,7 @@
 """One Claude Haiku summary per API call, over the articles that call saw first for its company.
 
 A call happens at one moment, so its summary is a snapshot: what was newly reported about the
-company as of that call. A summary is current while its `given_ids` equal the call's kept ids;
+company as of that call. A summary is current while its `given_ids` equal the call's kept ids and it cites at least one;
 when the dedup (or, later, the relevance judge) changes them, the call is summarized again.
 No relevance filtering happens here.
 """
@@ -59,7 +59,7 @@ def calls_needing_summary(con, slot=None):
         select k.call_file
         from kept k join api_calls c using (call_file)
         left join call_summaries s using (call_file)
-        where (s.call_file is null or list_sort(s.given_ids) is distinct from k.ids)
+        where (s.call_file is null or list_sort(s.given_ids) is distinct from k.ids or len(s.cited_ids) = 0)
           and (? is null or k.slot = ?)
         order by c.fetched_at, k.call_file
     """, [slot, slot]).fetchall()
@@ -119,6 +119,9 @@ def summarize_call(con, call_file, client):
 
     cited = [i for i in raw.get("article_ids") or [] if i in set(given)]
     cited = list(dict.fromkeys(cited))
+    if given and not cited:  # e.g. a reply that stopped early with valid JSON; retried on the next run
+        log.warning("%s: summary cites none of its %d articles: %r", call_file, len(given), raw["summary"][:200])
+        return None
     published = [a["published_at"] for a in articles if a["published_at"]]
     usage = getattr(response, "usage", None)
     tin, tout = getattr(usage, "input_tokens", 0) or 0, getattr(usage, "output_tokens", 0) or 0
