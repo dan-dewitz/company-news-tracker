@@ -273,3 +273,12 @@ def test_window_end_is_newest_poll_of_any_company(raw, con):
     raw("20261215T050000Z", "WMT", [art("w1", "Labels")])
     load(con, raw)
     assert cs.window_end(con) == fetched(con, "20261215T050000Z_WMT.json")
+
+
+def test_call_articles_kept_in_position_order(raw, con):
+    raw("20261215T010000Z", "NVDA", [art("a2", "Earlier")])
+    raw("20261215T020000Z", "NVDA", [art("a3", "Three"), art("a2", "Earlier"), art("a1", "One")])
+    load(con, raw)
+    got = cs.call_articles(con, "20261215T020000Z_NVDA.json")
+    assert [a["article_id"] for a in got] == ["a3", "a1"]
+    assert set(got[0]) == {"article_id", "title", "description", "published_at", "source_name", "sentiment_label"}

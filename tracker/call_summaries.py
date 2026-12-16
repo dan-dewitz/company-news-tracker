@@ -136,16 +136,21 @@ def _articles_block(articles):
     return "<articles>\n" + "\n".join(lines) + "\n</articles>"
 
 
-def summarize_call(con, call_file, client):
-    """Ask Haiku for this call's summary. Returns the row to store, or None on failure (logged)."""
-    slot, fetched_at, n_returned = con.execute(
-        "select slot, fetched_at, n_returned from api_calls where call_file = ?", [call_file]).fetchone()
+def call_articles(con, call_file):
+    """The articles a call kept, in the order the API returned them: what its summary is written from."""
     cols = ["article_id", "title", "description", "published_at", "source_name", "sentiment_label"]
-    articles = [dict(zip(cols, r)) for r in con.execute(f"""
+    return [dict(zip(cols, r)) for r in con.execute(f"""
         select {', '.join('a.' + c for c in cols)}
         from article_calls ac join articles a on a.slot = ac.slot and a.article_id = ac.article_id
         where ac.call_file = ? and ac.outcome = 'kept' order by ac.position
     """, [call_file]).fetchall()]
+
+
+def summarize_call(con, call_file, client):
+    """Ask Haiku for this call's summary. Returns the row to store, or None on failure (logged)."""
+    slot, fetched_at, n_returned = con.execute(
+        "select slot, fetched_at, n_returned from api_calls where call_file = ?", [call_file]).fetchone()
+    articles = call_articles(con, call_file)
     given = sorted(a["article_id"] for a in articles)
 
     company = COMPANIES.get(slot, slot)
