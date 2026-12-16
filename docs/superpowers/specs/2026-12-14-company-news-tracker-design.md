@@ -55,7 +55,7 @@ The design below is the target. The build so far took a different order: collect
 | Layout | `tracker/` modules for each step | `fetch.py`, `probe.py`, `collection.py`, `monitor.py`, `tracker/query_guard.py` | Built as each need came up. | The layout below is the target; the README describes what was actually built. |
 | Polling | 2 calls per tick to `/api/2/news` | 2 calls per tick, alternating `/news` and `/market` once per pass | User decision, see probe findings. | Keep. |
 | Tone | Claude score per (article, ticker) | NewsData's free `ai.sentiment` label per article | Free and already in every response. | Open: see the Tone section. |
-| Relevance | Claude check per (article, ticker) | None yet | Not built. | Needed before articles reach the answer call (see the Keynes design). |
+| Relevance | Claude check per (article, ticker) | Haiku judge in `tracker/relevance.py`, run by the pipeline | Built (2026-12-16). Not yet run on real data. | Design: `2026-12-15-relevance-judge-design.md`. Baseline under "Evals". |
 | Answering | Per-call summaries, then an answer | Not built | | First version: all of a company's articles in one prompt, to measure cost (Keynes design). Then per-call summaries: drop duplicates within each batch of 10 and summarize what that call saw, which is a snapshot of one point in time and keeps the context small for busy companies without RAG. |
 | Dashboard | Answer dashboard (`app.py`) | `monitor.py`, a collection monitor (calls, failures, new articles per company, query versions) | Needed first to watch collection. | Answer view still to come. |
 | CLI | `tracker poll / ask / stats` | `fetch.py` run by a bash loop; no `ask` yet | | `python -m tracker.answer` (Keynes plan). |
@@ -159,7 +159,7 @@ tests/
 
 The context for answering questions is built in two steps: judge each article, then summarize each API call. Each summary stays linked to its call, and so to a time.
 
-- **Relevance first, once per article.** Each new (article, ticker) pair gets a Claude Haiku 5.5 judgment (`relevant`, one-sentence rationale) stored in `article_tone`. A repeat in a later call is not judged again. Irrelevant articles never reach a summary but stay in the database.
+- **Relevance first, once per article.** *Built as designed in `2026-12-15-relevance-judge-design.md`: verdicts are stored in `article_relevance`, not `article_tone`.* Each new (article, ticker) pair gets a Claude Haiku 5.5 judgment (`relevant`, one-sentence rationale) stored in `article_tone`. A repeat in a later call is not judged again. Irrelevant articles never reach a summary but stay in the database.
 - **Summarize only what a call saw first.** Calls repeat articles, mostly for quieter companies. On 2026-12-15 a company's second call brought 0/10 new articles for BRK.B and 1/10 for LLY, but 5/10 for GE, 7/10 for WMT and 10/10 for NVDA, GOOGL and AMZN. A call's summary covers only the relevant articles whose `first_seen_call_id` is that call, so no story is counted twice. A call with nothing new and relevant stores a row with `n_new_relevant = 0` and no LLM call.
 - **Keep the article ids.** Each summary stores the ids it draws on, so the final answer can still cite real articles, not just summaries.
 - **Store publication time as well as call time.** NewsData is delayed, and one call can cover about 10 hours of articles. Each summary keeps `pub_date_min`/`pub_date_max` next to `called_at`, so date windows filter on when the news was published.
@@ -211,6 +211,16 @@ Baseline, 2026-12-16 (`claude-haiku-5-5`, run `evals/results/20261216T010339Z.js
 - `company_related-09` (Google Sheets pivot table) and `edge_exxon-03` (Mobil 1 oil weight) came back `off_topic`, not `company_related`. The guard is following its own tie-break ("when unsure between company_related and off_topic, pick off_topic"), and product-help questions are arguably off-topic. Candidates for relabelling the cases rather than changing the guard.
 
 Suggested, not yet decided: no change to the guard on this result. Re-run after any change to the guard prompt or model and compare against this baseline.
+
+**Relevance judge** (`evals/run_relevance.py` over `evals/relevance_cases.jsonl`, 148 synthetic cases, all expected verdicts checked by the user on 2026-12-16). Four scores: **real news wrongly rejected** (the worst failure, target 0), **noise let through** per rejection group, **category accuracy**, and **not judged** (kept by the fallback).
+
+Baseline, 2026-12-16 (`claude-haiku-5-5`, `PROMPT_VERSION = 3`, run `evals/results/relevance_20261216T151542Z.jsonl`, $0.02): **real news wrongly rejected 0, noise let through 3 of 31 (all `list_mention`), category 143/148, not judged 1.** Prompt version 1 lost 2 (the Amazon rainforest fund, Amazon's record Black Friday sales); version 2 fixed those and lost 1 (a former GE engineer joining a startup); version 3 lost none. One run per version, so a single miss may be run-to-run variation.
+
+- `list_mention-02` (10 stocks hedge funds bought, incl. Nvidia) and `list_mention-03` (methane rule for five oil majors incl. ExxonMobil) were kept as `business`. The prompt keeps fund buys and regulation, so these lean toward keeping; arguably the cases are the strict ones.
+- `list_mention-05` (25 most valuable brands incl. Google): Haiku answered relevant with `list_mention`, an inconsistent answer twice, so the fallback kept it as "not judged". Harmless noise.
+- `borderline-01` and `borderline-02` were kept as `business` instead of `other`. No effect: both categories are kept.
+
+Suggested, not yet decided: no further prompt change. After the first real-data run, read the "Rejected as off-topic" table on the dashboard for real news lost, and re-run this eval after any change to the judge prompt or model.
 
 **Keynes forecasts and advice:** needed, not designed. See the open item in the Keynes design.
 

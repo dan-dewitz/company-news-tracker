@@ -183,9 +183,9 @@ This replaces the Keynes plan's Task 1 (`collection.load_articles`). **Order (us
 pipeline is built first.** The Keynes plan is then revised to read call summaries from DuckDB and built on top, so
 the answer step is written only once.
 
-### Room for the relevance judge (later)
+### Room for the relevance judge (built 2026-12-16)
 
-The judge will run between dedup and summaries, writing one verdict per kept (`slot`, `article_id`). Articles it
+*Built as `tracker/relevance.py`; design in `2026-12-15-relevance-judge-design.md`.* The judge will run between dedup and summaries, writing one verdict per kept (`slot`, `article_id`). Articles it
 rejects get a new `outcome`, `off_topic`, and the funnel's "relevance" column fills in. Their calls' kept sets
 change, so those summaries go out of date and the next run rebuilds them. Nothing else here needs to change.
 
