@@ -1,9 +1,12 @@
 """Offline tests for evals/run_summary_grounding.py: sampling, the judge's input, the judge call and the scores."""
 
+import duckdb
 import pytest
 
 from conftest import art
 from test_call_summaries import StubClient, ok, load
+from test_relevance import RaisingClient
+from evals import run_summary_grounding as rsg
 from evals.run_summary_grounding import judge_prompt, sample_summaries
 from tracker import call_summaries as cs
 from tracker import db
@@ -55,3 +58,81 @@ def test_judge_prompt_has_summarizer_text(con):
     assert "<summary>\nNvidia did a thing.\n</summary>" in p
     assert "NVIDIA" in p.upper() and "(NVDA)" in p
     assert item["articles"][0]["description"].startswith("About Nvidia")
+
+
+# ---- the judge call ---------------------------------------------------------
+
+def claim(verdict="supported", ids=("n1",), other=False, text="Nvidia did a thing."):
+    return {"claim": text, "reason": "r", "verdict": verdict, "article_ids": list(ids), "other_company": other}
+
+
+@pytest.fixture
+def item(con):
+    return sample_summaries(con, slots=["NVDA"], per_slot=1)[0]
+
+
+def test_judge_parses_claims(item):
+    client = StubClient([({"claims": [claim(), claim("partial")]}, "end_turn")])
+    got = rsg.judge_summary(item, client)
+    assert got["error"] is None and [c["verdict"] for c in got["claims"]] == ["supported", "partial"]
+    assert got["cost_usd"] == pytest.approx((1000 * rsg.PRICE_IN + 200 * rsg.PRICE_OUT) / 1e6)
+    assert got["article_ids"] == [a["article_id"] for a in item["articles"]] and "articles" not in got
+    call = client.calls[0]
+    assert call["model"] == rsg.JUDGE_MODEL and call["messages"][0]["content"] == judge_prompt(item)
+
+
+@pytest.mark.parametrize("client", [RaisingClient(), StubClient([({"claims": [claim()]}, "refusal")]),
+                                    StubClient([("not json", "end_turn")])])
+def test_judge_failure_recorded(item, client):
+    got = rsg.judge_summary(item, client)
+    assert got["error"] and got["claims"] == []
+
+
+def test_judge_failure_names_exception(item):
+    assert rsg.judge_summary(item, RaisingClient())["error"].startswith("RuntimeError")
+
+
+def test_empty_claims_is_error(item):
+    got = rsg.judge_summary(item, StubClient([({"claims": []}, "end_turn")]))
+    assert got["error"] and got["claims"] == []
+
+
+# ---- scores -----------------------------------------------------------------
+
+def result(claims, error=None, ids=("n1",)):
+    return {"call_file": "f", "slot": "NVDA", "summary": "s", "article_ids": list(ids), "claims": claims,
+            "error": error, "cost_usd": 0.01}
+
+
+def test_score_counts():
+    good, bad, err = result([claim()]), result([claim("unsupported"), claim("partial")]), result([], "boom")
+    s = rsg.score([good, bad, err])
+    assert (s["graded"], s["fully_grounded"], s["unsupported"], s["partial"]) == (2, 1, 1, 1)
+    assert s["errors"] == [err] and s["worst"][0] is bad
+    assert s["cost_usd"] == pytest.approx(0.03)
+
+
+def test_score_counts_other_company_and_bad_ids():
+    s = rsg.score([result([claim(ids=("zz",)), claim(other=True)])])
+    assert s["bad_ids"] == 1 and s["other_company"] == 1
+
+
+# ---- command line -----------------------------------------------------------
+
+def test_main_db_busy(tmp_path, monkeypatch, capsys):
+    path = tmp_path / "news.duckdb"
+    path.write_text("")
+    def busy(*a, **k):
+        raise duckdb.IOException("Could not set lock on file")
+    monkeypatch.setattr(rsg.db, "connect", busy)
+    assert rsg.main(["--db", str(path)]) == 1
+    assert "The news database is busy (the pipeline is running). Try again in a minute." in capsys.readouterr().out
+
+
+def test_main_no_summaries(tmp_path, capsys):
+    path = tmp_path / "empty.duckdb"
+    c = db.connect(path)
+    db.ensure_schema(c)
+    c.close()
+    assert rsg.main(["--db", str(path)]) == 1
+    assert "No current summaries to grade" in capsys.readouterr().out
