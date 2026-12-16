@@ -58,7 +58,8 @@ The user picked A.
 1. `query_guard.classify()` as today. Only `in_scope` continues. Use each ticker it returns (usually one).
 2. **Load call summaries** for the ticker from `data/news.duckdb` (read-only): only current ones (their
    `given_ids` still match the call's kept articles and they cite at least one), newest first. For each: poll
-   time, publication range, whether the poll was only a sample (`possibly_truncated`), its `cited_ids` and the
+   time, publication range, whether the poll was only a sample (`possibly_truncated`), its `cited_ids` each with
+   the article's title (without titles the model cited headlines that didn't match their theme), and the
    summary text. Also count the company's calls that have new articles but no current summary.
 3. **Call 1, the answer** (Claude Haiku 5.5): the question as data inside tags, plus the summaries. It returns
    a structured answer: a 2–3 sentence overview, 3–5 themes with tone and backing article ids, notable

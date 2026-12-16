@@ -40,6 +40,13 @@ stories, at less than half the cost and time, and its input stays small as artic
 Amazon's calls cost $0.0074 once, which pays for itself after about two questions. One run each; answers vary
 between runs.
 
+**Citations need titles (found when building the answer step, 2026-12-15):** in the test above, each summary
+reached the answer model with a bare list of article ids, so it could tell which poll a story came from but not
+which id was which story, and many cited headlines didn't match their theme (a Kindle deal under the Nvidia
+story). The answer step now lists each cited article as `id | title` under its summary. Every cited headline
+then matched its theme. That raised the answer call to about 11,200 input tokens and $0.0036 (with the query
+guard and the Keynes reading, $0.0043 per question): still about a quarter of the input of sending all articles.
+
 **Accepted limitation:** each poll returns at most 10 articles, and credits are split evenly across companies.
 For busy companies (Nvidia, Alphabet, Amazon) a poll often returns 10 new articles, so some news in between is
 missed and the summary is a sample. That's accepted: the aim is an even sample across companies. Summaries from

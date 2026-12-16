@@ -25,7 +25,7 @@
 - Price cache: in memory, 300 seconds, successes only.
 - Summaries sent to call 1: at most `MAX_SUMMARIES = 200`, newest first.
 - Each summary goes to call 1 as a block (format from the 2026-12-15 comparison):
-  `Poll at <UTC time>; articles published <UTC> to <UTC>[; only a sample: the poll hit its 10-article limit]` / `Article ids: <cited_ids>` / `Summary: <text>`, blocks separated by a blank line, all inside `<material>` tags.
+  `Poll at <UTC time>; articles published <UTC> to <UTC>[; only a sample: the poll hit its 10-article limit]` / `Articles (id | title):` then one `  <id> | <title>` line per cited id / `Summary: <text>`, blocks separated by a blank line, all inside `<material>` tags. *(Titles added during the build: with bare ids the model cited headlines that didn't match their theme.)*
 
 ## Review Focus
 
