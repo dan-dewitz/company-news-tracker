@@ -12,7 +12,7 @@ from tracker.relevance import CATEGORIES, REJECT_CATEGORIES
 CASES = Path(__file__).resolve().parent.parent / "evals" / "relevance_cases.jsonl"
 BUSINESS = {f"business_{s.lower().replace('.', '')}" for s in COMPANIES}
 GROUPS = {"name_clash", "location_only", "shopping_deal", "finance_feed", "list_mention", "two_companies",
-          "borderline", "injection"} | BUSINESS
+          "borderline", "injection", "real"} | BUSINESS
 
 
 def load():
@@ -95,3 +95,10 @@ def test_runner_scores_and_orders_misses():
     assert s["category_ok"] == 2 and s["judged"] == 5  # a and d; errors aren't judged
     assert [x["id"] for x in s["not_judged"]] == ["e"] and [x["id"] for x in s["errors"]] == ["f"]
     assert s["cost_usd"] == pytest.approx(0.006)
+
+
+def test_real_cases_have_keeps_and_rejects():
+    # Real articles from the first real-data runs (2026-12-16): misses to keep, and correct rejects to hold.
+    real = by_group()["real"]
+    assert sum(r["expected_relevant"] for r in real) >= 8
+    assert sum(not r["expected_relevant"] for r in real) >= 6

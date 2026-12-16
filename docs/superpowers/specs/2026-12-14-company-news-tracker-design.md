@@ -226,7 +226,16 @@ Baseline, 2026-12-16 (`claude-haiku-5-5`, `PROMPT_VERSION = 3`, run `evals/resul
 
 **Version 4, 2026-12-16** (run `evals/results/relevance_20261216T154646Z.jsonl`, $0.02): the output schema now asks for the reason first. Eval: **real news wrongly rejected 0, noise let through 1 of 31, category 143/148, not judged 0.** Re-judged on real data: 846 articles, 229 rejected, $0.14 plus $0.01 of re-summaries. The NextEra story is now kept. But version 4 is stricter on real data, mostly on NVDA (4 rejected → 17). Rejections that look like real news: Nvidia chip smuggling (Super Micro lobbying), India pressing the US for Nvidia GPUs in its trade deal (3 articles), "the Nvidia scandal" opinion piece, Harry Dent calling Nvidia "a disaster waiting to happen", AstraZeneca's deal as a challenge to Eli Lilly, and Sundar Pichai meeting Modi. The synthetic cases didn't catch this.
 
-Suggested, not yet decided: add real cases like these to the eval and tune the prompt to keep "the company's products, executives or competitive position are part of the story"; re-run this eval after any change to the judge prompt or model.
+**Version 7, 2026-12-16 (current).** 17 real articles from these runs were added to the eval as the `real` group (9 to keep, 8 correct rejections), making 165 cases. Three tuning tries:
+- v5 added a rule to keep stories that are partly about the company though it doesn't act (its products in a trade deal or smuggling case, a scandal with its name, a rival's move on its market, an opinion on its stock, its CEO).
+- v6 said a headline that claims something specific about the company isn't a list mention.
+- v7 changed the main test to "would someone following this company want to see it? Reject only when it clearly fits one of the four kinds."
+
+Eval (run `evals/results/relevance_20261216T161007Z.jsonl`, $0.03): **real news wrongly rejected 2, noise let through 2 of 39, category 159/165, not judged 0.** The two lost: `real-01` (Super Micro lobbying amid Nvidia chip smuggling: "Nvidia chips are only the backdrop") and `shopping_deal-09` (Amazon's record Black Friday sales; the case's description only gives overall online spending, so the case itself is thin). The target of 0 wasn't met after three tries.
+
+Re-judged on real data: 857 articles, 221 rejected, $0.16 plus $0.01 of re-summaries. It now keeps the Nvidia trade-deal and smuggling stories, Harry Dent, AstraZeneca vs Eli Lilly, Pichai and Modi, NextEra's settlement, and "Amazon's 30-minute delivery reaches 300 U.S. communities" (which v4 had rejected). Rejections that still look like misses: former employees and heirs (an ex-Google founder of a farm business, a former ExxonMobil Upstream president joining an advisory board, a Walmart heir at Windsor Castle), Jensen Huang missing a Trump dinner, "the Nvidia scandal" opinion piece, a $400K Walmart refund scam, and a Walmart coat drive with a fire department.
+
+Suggested, not yet decided: the remaining misses are mostly the "people who work or worked there" rule, which Haiku follows unevenly. Options: add these as `real` cases and tune again, or give every rejected article a second judgment and keep it if either says relevant (about 25% more judge calls). Re-run this eval after any change to the judge prompt or model.
 
 **Keynes forecasts and advice:** needed, not designed. See the open item in the Keynes design.
 
