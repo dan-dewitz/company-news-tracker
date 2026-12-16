@@ -187,5 +187,23 @@ def group_batches(calls, calls_per_tick=2, gap_after_minutes=20):
     return list(reversed(out))
 
 
+def last_tick_at(log_path=None):
+    """Start time of the collector's latest run, from logs/fetch.log, or None.
+
+    Every run logs "<UTC time> credits used in last 24h: ...", including runs that make
+    no call because the credit budget is used up, so this shows the loop is alive even
+    when no new raw files appear.
+    """
+    path = Path(log_path or ROOT / "logs" / "fetch.log")
+    try:
+        lines = path.read_text(errors="replace").splitlines()
+    except OSError:
+        return None
+    for line in reversed(lines):
+        if " credits used in last 24h:" in line:
+            return _parse_time(line.split(" ", 1)[0])
+    return None
+
+
 def now_utc():
     return datetime.now(timezone.utc)

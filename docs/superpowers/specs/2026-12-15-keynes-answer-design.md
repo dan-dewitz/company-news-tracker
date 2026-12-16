@@ -1,0 +1,110 @@
+# Answer + Keynes reading: Design
+
+Date: 2026-12-15
+Extends: `2026-12-14-company-news-tracker-design.md` (the "Answering" section)
+
+## Intent
+
+When someone asks about a tracked company, answer from all the news collected for it, then add a short
+reading of the situation as John Maynard Keynes might give it, using the company's stock price history.
+
+Keynes is there for personality: he's an economist the author knows well, and it's a fun, distinctive
+touch for the interview demo. The factual answer is still the main product.
+
+A second aim is to **find out what answering costs** when all of a company's news goes into the prompt,
+before building anything cleverer (per-call summaries, daily caching).
+
+## Goals
+
+- Answer a question from all stored articles for the company, citing article ids.
+- Fetch prices from Yahoo **at question time**: the current price, plus change over 3 months, 1 year and 5 years.
+- Give a Keynes-style reading based on the question, the answer and the price numbers.
+- Log the tokens and cost of every answer, for each of the two calls.
+
+## Non-goals (for now)
+
+- Daily batch runs or caching of answers (considered and set aside, 2026-12-15).
+- The "24-hour news" morning/noon/night breakdown (considered and set aside, 2026-12-15).
+- The per-call summary layer from the main spec. Articles go into the prompt directly.
+- Storing price history.
+
+## Anti-goals
+
+- The Keynes voice leaking into the factual answer, or the factual answer claiming more than the articles support.
+- The Keynes reading making a price forecast or giving investment advice. It is commentary. (The query
+  guard already refuses price-prediction and stock-tip questions; this step must not produce them unasked.)
+- A demo that crashes when Yahoo is down or rate-limits.
+
+## Approaches
+
+| | Approach | Trade-off |
+|---|---|---|
+| **A (chosen)** | Two Claude calls: (1) answer from the articles, (2) Keynes reading from question + answer + prices | Facts and persona stay separate; the Keynes prompt can be tuned freely; cost is visible per part. One extra small call. |
+| B | One call returning both sections in a structured response | Slightly cheaper and faster, but persona and facts are written in one pass, so the tone can colour the factual answer. |
+| C | Like A, but the Keynes call runs only when a button is clicked | Saves cost on unwanted readings, but adds UI. Worth adding later, not for a first cost check. |
+
+The user picked A.
+
+## Design
+
+### Flow (per question)
+
+1. `query_guard.classify()` as today. Only `in_scope` continues. Use each ticker it returns (usually one).
+2. **Load articles** for the ticker from `data/raw/` (via `collection.py`): every article the company's calls
+   returned, de-duplicated by article id, dropping `duplicate: true`. For each: id, published time,
+   title, description, source name, NewsData `ai.sentiment` label.
+3. **Call 1, the answer** (Claude Haiku 5.5): the question as data inside tags, plus the articles. It returns
+   a structured answer: a 2–3 sentence overview, 3–5 themes with tone and backing article ids, and notable
+   risks/catalysts. Rules: use only the given articles, cite ids, say when coverage is thin. Code drops any
+   cited id that wasn't in the input.
+4. **Fetch prices** (yfinance, can run alongside call 1): current/last price, and for each of 3 months,
+   1 year and 5 years the start price, % change, high and low. All computed in code from one 5-year daily
+   history download. The model gets only those numbers, never the raw rows.
+5. **Call 2, Keynes** (Claude Haiku 5.5): the question, call 1's overview and themes, and the price numbers.
+   It returns about 150 words headed "What would Keynes say?".
+6. Return both parts, plus a cost record.
+
+### The Keynes reading (starting point, to be tuned on real output)
+
+- Applies his actual ideas where they fit: animal spirits, the beauty contest, "in the long run we are all
+  dead", uncertainty that can't be measured as risk, liquidity preference.
+- Sets the news tone against what the price has done over the three windows (e.g. gloomy news but a
+  5-year climb).
+- Written lightly in his voice, labelled as a playful reading, with no forecasts and no advice.
+- If prices are unavailable, it works from the news alone and says so.
+
+### Yahoo prices
+
+- **A second data source (user decision, 2026-12-15):** the brief names NewsData as the news source. Yahoo adds prices only, used only in the Keynes section, and the README says so and defends it.
+- `yfinance`, free and with no key, but unofficial: Yahoo can break it or rate-limit it.
+- Ticker mapping: `BRK.B` → `BRK-B`; Alphabet uses `GOOGL`.
+- On any failure: show "Price data unavailable" and still return the answer and the Keynes reading.
+- A short in-memory cache (a few minutes) so repeated demo questions don't hit Yahoo each time.
+
+### Cost logging
+
+Each answer appends one line to `logs/answers.jsonl`: time, ticker, number of articles sent, and for each
+call the model, input/output tokens and dollar cost (from the API's `usage` and Haiku's $0.10/$0.50 per
+1M tokens). Rough expectation: 200–400 articles ≈ 30k input tokens ≈ $0.003 per question.
+
+### Where it lives
+
+- `tracker/prices.py`: Yahoo fetch and window numbers.
+- `tracker/answer.py`: article loading, call 1, call 2, cost log.
+- Shown in the Streamlit app and CLI as described in the main spec, with the Keynes section under its own heading.
+- `yfinance` added to `requirements.txt`.
+
+## Open: relevance before call 1 (2026-12-15)
+
+Step 2 currently sends every article whose title matched the company search, so off-topic matches (a shooting outside a Walmart, Linde as a surname, Amazon the rainforest) can reach the answer and be cited. A relevance filter is needed before call 1. Not designed yet; the main spec's per-(article, ticker) Claude check is the starting point. The plan has no task for it yet.
+
+## Open: an eval for forecasts and advice in the Keynes text (2026-12-15)
+
+The Keynes call sees prices over three windows, which comes close to inviting "the stock is up, so...". Reading one output by hand (the plan's live check) isn't enough: an eval is needed that checks Keynes readings for price forecasts and buy/sell/hold advice. Its form is not decided yet (e.g. cases in `evals/` like the query guard's, a keyword check, or an LLM judge).
+
+## Left to the builder
+
+- Exact prompt wording and output schemas.
+- What happens if a company's articles grow past a sensible prompt size (not expected yet: log it and keep the newest).
+- Tests without network access: window maths on a fixed price series, the id-citation filter, a Yahoo failure path, and cost calculation from a stubbed `usage`.
+- Look up current Anthropic SDK usage at build time (claude-api skill).

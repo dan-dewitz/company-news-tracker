@@ -32,16 +32,23 @@ def page():
     slots = [c["slot"] for c in fetch.COMPANIES]
 
     # ---- status strip -------------------------------------------------------
+    stamps = fetch.credit_stamps(now)
+    waiting = len(stamps) >= fetch.DAILY_CREDIT_BUDGET  # no room for even one call
+    # The loop logs every run, even one that skips all calls, so the log shows it is alive
+    # while it waits for credits; fall back to the newest call if there is no log yet.
+    last_tick = collection.last_tick_at()
     col1, col3, col4, col5 = st.columns(4)
     if calls.empty:
         col1.metric("Collector", "not started")
     else:
         last = calls["fetched_at"].dropna().max()
-        age = now - last
-        mins = int(age.total_seconds() // 60)
+        mins = int((now - last).total_seconds() // 60)
         col1.metric("Last call", f"{mins} min ago", help=f"{last.astimezone(ET):{TIME_FMT}} ET")
-        if age > STALE_AFTER:
-            col1.error("No call for over 20 minutes: the loop has probably stopped.")
+        alive_at = max(t for t in (last_tick, last) if t is not None)
+        if now - alive_at > STALE_AFTER:
+            col1.error("The loop has not run for over 20 minutes: it has probably stopped.")
+        elif waiting:
+            col1.warning("Running, waiting for credits")
         else:
             col1.success("Running")
 
@@ -51,8 +58,9 @@ def page():
         p = pass_no + (idx + i) // len(slots)  # the endpoint switches when the rotation wraps
         nxt.append(f"{slots[(idx + i) % len(slots)]} ({fetch.endpoint_for(p).rsplit('/', 1)[-1]})")
 
-    col3.metric("Credits, last 24 h", f"{fetch.credits_used_last_24h()} / {fetch.DAILY_CREDIT_BUDGET}",
-                help="Collector calls plus probe.py test calls")
+    col3.metric("Credits, last 24 h", f"{len(stamps)} / {fetch.DAILY_CREDIT_BUDGET}",
+                help="Collector calls plus probe.py test calls. The limit is a rolling 24-hour window: "
+                     "each call's credit comes back 24 hours after it was made.")
 
     recent = calls[calls["fetched_at"] >= now - timedelta(hours=24)] if not calls.empty else calls
     failed = recent[~recent["ok"]] if not recent.empty else recent
@@ -66,6 +74,30 @@ def page():
                          "counts once here, but once per company in the table below.")
 
     st.metric("Next up", " → ".join(nxt), help="The calls the collector makes at its next 15-minute tick, in order.")
+
+    if waiting:
+        def tick_after(t):  # the loop's first run at or after t: it runs every 15 min from its last run
+            if last_tick is None:
+                return None
+            tick = last_tick
+            while tick < t:
+                tick += timedelta(minutes=15)
+            return tick
+
+        one_free = fetch.credits_free_at(1, now, stamps)
+        all_free = fetch.credits_free_at(fetch.REQUESTS_PER_TICK, now, stamps)
+        first_tick, full_tick = tick_after(one_free), tick_after(all_free)
+        body = (f"All {fetch.DAILY_CREDIT_BUDGET} credits are used for the last 24 hours. The loop still runs "
+                f"every 15 minutes, but it makes no API calls until the oldest calls are 24 hours old "
+                f"(the limit is a rolling window, not a reset at midnight).\n\n"
+                f"- Next credit frees up: **{one_free.astimezone(ET):{TIME_FMT}} ET**\n")
+        if first_tick is not None:
+            body += f"- Calls resume at the run around **{first_tick.astimezone(ET):{TIME_FMT}} ET**"
+            if full_tick != first_tick:
+                body += (f" (1 call; both calls of a run from about "
+                         f"{full_tick.astimezone(ET):{TIME_FMT}} ET)")
+            body += "\n"
+        st.warning(body, title="Paused: waiting for the API credit limit", icon=":material/hourglass_top:")
 
     if calls.empty:
         st.info("No calls yet. Start the collector, and this page fills in within a minute.")

@@ -43,6 +43,22 @@ It will mostly be **demoed live** by the author, not run by the interviewers. So
 - **Credit budget:** 96 ticks/day × 2 requests = 192 credits, leaving 8 for manual testing.
 - **DuckDB concurrency:** a database file can have either one read-write process or several read-only ones, not both at once. The poller and the dashboard must not hold connections for long.
 - **Demo readiness:** the poller must run for at least a day before the interview to have data worth showing.
+- **Deadline:** hand-in on Thursday 2026-12-17, in the morning. Collection began 2026-12-15 ~02:20 UTC, so there will be about two days of data. Date windows longer than that (e.g. "last 7 days") won't come up.
+
+## Where the code stands against this spec (2026-12-15)
+
+The design below is the target. The build so far took a different order: collect first, then learn from the data. This table records each difference, why it exists and what happens next.
+
+| Area | This spec says | The code today | Why | Plan |
+|---|---|---|---|---|
+| Storage | DuckDB tables (`api_calls`, `articles`, ...) | Raw JSON files in `data/raw/`, read through `collection.py` | Collecting was the first priority. Raw files can't lose data to a parsing bug, and a few days of real data will show what the schema should be. | DuckDB is required by the brief and is built **last**: load the raw files into it, then point every reader at it. Until then, nothing reads `data/raw/` directly except through `collection.py` functions (`load_calls`, `load_articles`), so the switch only rewrites those. |
+| Layout | `tracker/` modules for each step | `fetch.py`, `probe.py`, `collection.py`, `monitor.py`, `tracker/query_guard.py` | Built as each need came up. | The layout below is the target; the README describes what was actually built. |
+| Polling | 2 calls per tick to `/api/2/news` | 2 calls per tick, alternating `/news` and `/market` once per pass | User decision, see probe findings. | Keep. |
+| Tone | Claude score per (article, ticker) | NewsData's free `ai.sentiment` label per article | Free and already in every response. | Open: see the Tone section. |
+| Relevance | Claude check per (article, ticker) | None yet | Not built. | Needed before articles reach the answer call (see the Keynes design). |
+| Answering | Per-call summaries, then an answer | Not built | | First version: all of a company's articles in one prompt, to measure cost (Keynes design). Then per-call summaries: drop duplicates within each batch of 10 and summarize what that call saw, which is a snapshot of one point in time and keeps the context small for busy companies without RAG. |
+| Dashboard | Answer dashboard (`app.py`) | `monitor.py`, a collection monitor (calls, failures, new articles per company, query versions) | Needed first to watch collection. | Answer view still to come. |
+| CLI | `tracker poll / ask / stats` | `fetch.py` run by a bash loop; no `ask` yet | | `python -m tracker.answer` (Keynes plan). |
 
 ## Probe findings (2026-12-15, 7 credits, raw responses in `data/probes/`)
 
@@ -57,13 +73,14 @@ It will mostly be **demoed live** by the author, not run by the interviewers. So
   - Results: NVDA and BRK.B came back 10 of 10 on-topic. WMT's tagging is looser (a shooting outside a Walmart, deal posts), so relevance filtering is still needed.
   - Companies are never combined in one request: a 4-ID request returned no Alphabet stories, because the 10 articles went to whichever company had the most news.
   - A bad ID in a multi-ID request fails the whole request with a 422 naming the first bad ID. The credit guard counts 422s as spent credits, to be safe.
-- **Query decisions (user, 2026-12-15, third probe round ~6 credits):** `/api/2/news`, `language=en`, `q_in_title` with company names, no tickers. `Nvidia`, `"Berkshire Hathaway"`, `Alphabet OR Google`, `"Eli Lilly"`, `Amazon OR AWS`, `"GE Aerospace"`, `Walmart`, `ExxonMobil OR Exxon`, `NextEra`, `Linde`, `Welltower`.
+- **Query decisions (user, 2026-12-15, third probe round ~6 credits):** `/api/2/news`, `language=en`, `q_in_title` with company names, no tickers. `Nvidia`, `"Berkshire Hathaway"`, `Alphabet OR Google`, `"Eli Lilly"`, `Amazon OR AWS`, `"GE Aerospace"` (quotes later dropped, see below), `Walmart`, `ExxonMobil OR Exxon`, `NextEra`, `Linde`, `Welltower`.
   - GE: `"General Electric"` returned mostly Portland General Electric (a different utility) and 49 matches vs 219 for `"GE Aerospace"`, so GE Aerospace only.
   - Exxon: `ExxonMobil` and `Exxon` shared 0 of 10 articles ("Exxon Mobil" and "Exxon" headlines are separate words), so both.
   - NextEra: `NextEra` is a superset of `"NextEra Energy"`.
   - Source priority filter: `prioritydomain` / `priority_domain` return 422 "not supported by the /2/news endpoint". `source.priority` is stored per article, so low-priority sources can be filtered at read time instead.
 - **`remove_duplicate=1` (user decision, 2026-12-15 ~04:00 UTC):** the v2 spelling (`removeduplicate` and `duplicate` return 422, no credit). It drops articles NewsData flags `duplicate: true`. GE probe: 0 of 10 flagged (was 5 of 10), and the 10 results covered ~10.5 h instead of 21 min, so far more distinct news per credit. Trade-off: we no longer see how widely a story was reprinted. Near-copies with slightly different titles (e.g. a " - Investor's" suffix) still get through. Calls saved before the change still contain copies; filter those on `duplicate` when loading. Each raw file now records `shared_filters`.
 - **Alternating /news and /market (user decision, 2026-12-15 ~04:30 UTC):** to see a wider range of articles, fetch.py switches endpoint each time it finishes a pass through the 11 companies, so each company's polls are split evenly between the two (state: `pass` in `data/rotation_state.json`). Both endpoints use the same `q_in_title` company names. Probe: `/api/2/market` accepts `remove_duplicate=1` (HTTP 200, 10 Nvidia articles, all `duplicate: false`), 1 credit.
+- **Quotes dropped (user decision, 2026-12-15 ~18:00 UTC; probe ~17:47 UTC, 3 credits):** to test whether quotes around `"Berkshire Hathaway"`, `"Eli Lilly"` and `"GE Aerospace"` narrowed results, each was probed without quotes, with the same endpoint and filters as that company's latest collector call (BRK.B /news 17:20 UTC, LLY /news 17:35 UTC, GE /market 16:20 UTC). Overlap with the quoted call: 9, 10 and 9 of 10. Each difference was a newer article pushing out the oldest, and all 30 unquoted titles contained the full name. So quotes don't change what we collect, and they were removed. A gap the test can't close: headlines that use only "Buffett", "Lilly" or a drug name are missed either way; reaching them needs different search terms. To compare, the dashboard's "Companies and queries" table lists each query version with its calls.
 - **Duplicates:** syndicated copies come back with `duplicate: true`. Store everything and filter at read time.
 
 - **Model choice (user decision, 2026-12-15):** Claude Haiku 5.5 (`claude-haiku-5-5`, $0.10/$0.50 per 1M tokens) for every LLM step to start with, about $0.001 per summary. The model id lives in one config line. Compare against Sonnet/Opus on real data before the demo.
@@ -105,12 +122,14 @@ tests/
 ### Polling and credit spending
 
 - A simple loop: run a tick, then sleep 15 minutes. `--once` runs a single tick for testing. No scheduler library.
-- Each tick makes **2 single-company requests** (`/api/2/news`, `q_in_title=<company names>`, `language=en`), moving through the 11 companies in a fixed round-robin order (Alphabet is one slot covering GOOGL and GOOG). Every company gets equal coverage, about 17 polls a day or one every ~82 minutes, so Nvidia and Amazon can't crowd out Linde and Welltower. *(User's strategy, replacing an earlier grouped-OR-query plan.)*
+- Each tick makes **2 single-company requests** (`q_in_title=<company names>`, `language=en`, `remove_duplicate=1`; the endpoint alternates between `/api/2/news` and `/api/2/market` once per pass, see probe findings), moving through the 11 companies in a fixed round-robin order (Alphabet is one slot covering GOOGL and GOOG). Every company gets equal coverage, about 17 polls a day or one every ~82 minutes, so Nvidia and Amazon can't crowd out Linde and Welltower. *(User's strategy, replacing an earlier grouped-OR-query plan.)*
 - **Implemented first, on its own:** `fetch.py` (standard library only) saves each response untouched to `data/raw/<UTC date>/<UTCstamp>_<slot>.json` with the fetch metadata, and keeps its place in the rotation in `data/rotation_state.json`. It is run by a bash `while … sleep 900` loop under `caffeinate`. Collecting data was the first priority, and raw files mean a later parsing bug can never lose data. Loading into DuckDB comes later, from these files.
 - **Scheduling trade-off (accepted).** The loop sleeps 900 seconds *after* each tick finishes, so ticks drift a few seconds later each time instead of landing on :00/:15/:30/:45. That's fine for this project: the aim is enough data, not exact timing, and drift changes neither the calls per tick nor the credit budget. The loop's real weakness is that it doesn't survive a reboot, a logout or its terminal being closed: collection stops quietly until someone notices.
   - **The alternative is a macOS launchd agent** (a `~/Library/LaunchAgents/*.plist` with `StartCalendarInterval` on the quarter hours). It runs on exact marks, starts again after reboots and crashes, and needs no open terminal. Its catch: launchd doesn't wake a sleeping Mac, and on waking it runs only one catch-up tick, so missed ticks are lost either way. `caffeinate` would still be needed to keep the Mac awake.
   - **Choice:** the bash loop under `caffeinate`, because it's quickest to start, easy to see and stop, and good enough for a short collection run. launchd (or cron, or a small always-on server) is what we'd switch to for long-running or unattended collection.
-- Credit guard: before each request it counts the response files from the last 24 hours and skips if the budget (192) would be exceeded.
+- Credit guard: before each request it counts the response files from the last 24 hours, **probe files included**, and skips if the budget (192) would be exceeded.
+  - **Assumption (unverified):** NewsData counts credits over a rolling 24 hours, not a daily reset at midnight. If it resets at a fixed time, this guard is stricter than needed.
+  - **Cost of probing:** probes share the 192. On 2026-12-15, 39 probe calls (31 of them 00:30–01:47 UTC) filled the window, so the collector skipped ticks from about 21:06 to 00:30 UTC until those probes aged out. A skipped tick doesn't advance the rotation, so no company loses its turn; the gap just delays everyone. Do probes early in the window or accept a gap.
 - No pagination: following `nextPage` costs credits, and the round-robin is a better use of them.
 
 ### Storage (DuckDB, one file `data/news.duckdb`)
@@ -132,7 +151,8 @@ tests/
 ### Tone
 
 - *Superseded by the probe findings: tone now comes from NewsData's free `ai.sentiment`. An LLM relevance check, if still needed, also uses Claude Haiku 5.5.* Original plan: during the tick, after tagging, each new (article, ticker) pair is sent to **Claude Haiku 5.5** with title, description, keywords and source, using structured output: `relevant`, `score`, `label`, `rationale`. About 20 new articles per tick, so the cost is small.
-- Why an LLM rather than a lexicon (VADER) or FinBERT: tone has to be **about the specific company** (one article can be good for WMT and bad for AMZN), and the same call handles relevance. A lexicon can't do either. Worth discussing as a trade-off in the interview.
+- **Open question (2026-12-15):** NewsData gives one label per *article*. An article about Walmart undercutting Amazon gets one label, though it may be good news for WMT and bad news for AMZN. Claude scoring per (article, ticker) can tell those apart; NewsData's label can't. That matters most for articles tagged to more than one company, and those are few, because each query searches one company's name in titles. Decide whether the free label is enough, or whether the relevance call (needed anyway) should also return a per-company tone.
+- Why an LLM rather than a lexicon (VADER) or FinBERT (original argument, still the case for per-company tone): tone has to be **about the specific company** (one article can be good for WMT and bad for AMZN), and the same call handles relevance. A lexicon can't do either. Worth discussing as a trade-off in the interview.
 - If the Claude call fails, the article is still stored and scoring is retried on the next tick.
 
 ### Per-call summaries (user design, 2026-12-15)
@@ -148,6 +168,8 @@ The context for answering questions is built in two steps: judge each article, t
 - Summaries are made in the tick, after the relevance step. If Claude fails, the call is summarized on a later tick.
 
 ### Answering "What has the news said about AMZN?"
+
+*Planned next step (user decision, 2026-12-15), not yet built:* a first version that sends all of a company's articles straight to Claude (no per-call summaries yet) and logs the cost of each answer, then adds a second call: a "What would Keynes say?" reading that uses Yahoo price history (current price, 3 months, 1 year, 5 years). Design: `2026-12-15-keynes-answer-design.md`. Plan: `../plans/2026-12-15-keynes-answer.md`. The description below is the fuller version to come later.
 
 - `summarize.py` loads the ticker's call summaries in the date window (by publication range, newest first), with their article ids, plus each cited article's title, source, link and tone.
 - It computes plain stats without an LLM: article count, date range, average tone, tone by day, top sources.

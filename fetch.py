@@ -50,15 +50,18 @@ DAILY_CREDIT_BUDGET = 192  # 96 ticks x 2; the free plan allows 200
 #   - "Exxon" and "ExxonMobil" returned 0 shared articles -> both
 #   - "NextEra" also covers every "NextEra Energy" title
 #   - priority filters (prioritydomain) are not supported on /api/2/news (HTTP 422)
+#   - quotes around two-word names made no difference (2026-12-15 ~17:47 UTC, 3 credits): unquoted
+#     Berkshire Hathaway / Eli Lilly / GE Aerospace shared 9-10 of 10 articles with the latest quoted
+#     collector call, and every title had the full name. Quotes dropped (user decision, ~18:00 UTC).
 # Companies are never combined in one request: 10 articles per request would
 # go to whichever company has the most news.
 COMPANIES = [
     {"slot": "NVDA", "tickers": ["NVDA"], "params": {"q_in_title": "Nvidia"}},
-    {"slot": "BRK.B", "tickers": ["BRK.B"], "params": {"q_in_title": '"Berkshire Hathaway"'}},
+    {"slot": "BRK.B", "tickers": ["BRK.B"], "params": {"q_in_title": "Berkshire Hathaway"}},
     {"slot": "GOOGL", "tickers": ["GOOGL", "GOOG"], "params": {"q_in_title": "Alphabet OR Google"}},
-    {"slot": "LLY", "tickers": ["LLY"], "params": {"q_in_title": '"Eli Lilly"'}},
+    {"slot": "LLY", "tickers": ["LLY"], "params": {"q_in_title": "Eli Lilly"}},
     {"slot": "AMZN", "tickers": ["AMZN"], "params": {"q_in_title": "Amazon OR AWS"}},
-    {"slot": "GE", "tickers": ["GE"], "params": {"q_in_title": '"GE Aerospace"'}},
+    {"slot": "GE", "tickers": ["GE"], "params": {"q_in_title": "GE Aerospace"}},
     {"slot": "WMT", "tickers": ["WMT"], "params": {"q_in_title": "Walmart"}},
     {"slot": "XOM", "tickers": ["XOM"], "params": {"q_in_title": "ExxonMobil OR Exxon"}},
     {"slot": "NEE", "tickers": ["NEE"], "params": {"q_in_title": "NextEra"}},
@@ -77,10 +80,13 @@ def load_api_key():
     return key
 
 
-def credits_used_last_24h():
-    """Each saved response file = one request = one credit."""
-    cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
-    used = 0
+def credit_stamps(now=None):
+    """UTC times of the calls still inside the rolling 24 h window, oldest first.
+
+    Each saved response file = one request = one credit; the time comes from the file name.
+    """
+    cutoff = (now or datetime.now(timezone.utc)) - timedelta(hours=24)
+    stamps = []
     probe_files = (ROOT / "data" / "probes").glob("*.json")  # probe.py test calls
     for f in list(RAW_DIR.rglob("*.json")) + list(probe_files):  # raw files live in daily folders
         try:
@@ -88,8 +94,26 @@ def credits_used_last_24h():
         except ValueError:
             continue
         if stamp >= cutoff:
-            used += 1
-    return used
+            stamps.append(stamp)
+    return sorted(stamps)
+
+
+def credits_used_last_24h():
+    return len(credit_stamps())
+
+
+def credits_free_at(calls_needed=1, now=None, stamps=None):
+    """When the rolling window will have room for `calls_needed` more calls.
+
+    Returns `now` if there is room already. Otherwise the moment enough of the oldest
+    calls are 24 h old: the budget is a rolling window, not a reset at midnight.
+    """
+    now = now or datetime.now(timezone.utc)
+    stamps = credit_stamps(now) if stamps is None else sorted(stamps)
+    over = len(stamps) + calls_needed - DAILY_CREDIT_BUDGET  # calls that must age out first
+    if over <= 0:
+        return now
+    return stamps[over - 1] + timedelta(hours=24)
 
 
 def _state():
