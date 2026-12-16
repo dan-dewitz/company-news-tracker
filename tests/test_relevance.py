@@ -245,3 +245,9 @@ def test_rejected_request_twice_is_kept_as_not_judged():
     client = RaisingClient(bad)
     v = rel.judge_article("WMT", "t", "d", "s", client)
     assert len(client.calls) == 2 and v.relevant and v.reason.startswith("not judged:")
+
+
+def test_reason_comes_before_the_verdict():
+    # The model writes fields in schema order; reasoning first lets the reason shape the verdict.
+    assert list(rel.OUTPUT_SCHEMA["properties"]) == ["reason", "relevant", "category"]
+    assert rel.OUTPUT_SCHEMA["required"] == ["reason", "relevant", "category"]

@@ -222,7 +222,11 @@ Baseline, 2026-12-16 (`claude-haiku-5-5`, `PROMPT_VERSION = 3`, run `evals/resul
 - `list_mention-05` (25 most valuable brands incl. Google): Haiku answered relevant with `list_mention`, an inconsistent answer twice, so the fallback kept it as "not judged". Harmless noise.
 - `borderline-01` and `borderline-02` were kept as `business` instead of `other`. No effect: both categories are kept.
 
-Suggested, not yet decided: no further prompt change. After the first real-data run, read the "Rejected as off-topic" table on the dashboard for real news lost, and re-run this eval after any change to the judge prompt or model.
+**First real-data run, 2026-12-16 (version 3):** 834 kept articles judged, 187 rejected, $0.13 plus $0.02 of re-summaries. Nearly all rejections were right (WMT store incidents and deal posts, AMZN deals and Amazon-rainforest stories, Google SEO posts). One real story was lost: "NextEra Energy and Dominion Energy reach $499 million South Carolina settlement" was rejected as `name_clash` while its own reason said it was business news. The output put the verdict before the reason, so the reasoning couldn't shape the verdict.
+
+**Version 4, 2026-12-16** (run `evals/results/relevance_20261216T154646Z.jsonl`, $0.02): the output schema now asks for the reason first. Eval: **real news wrongly rejected 0, noise let through 1 of 31, category 143/148, not judged 0.** Re-judged on real data: 846 articles, 229 rejected, $0.14 plus $0.01 of re-summaries. The NextEra story is now kept. But version 4 is stricter on real data, mostly on NVDA (4 rejected → 17). Rejections that look like real news: Nvidia chip smuggling (Super Micro lobbying), India pressing the US for Nvidia GPUs in its trade deal (3 articles), "the Nvidia scandal" opinion piece, Harry Dent calling Nvidia "a disaster waiting to happen", AstraZeneca's deal as a challenge to Eli Lilly, and Sundar Pichai meeting Modi. The synthetic cases didn't catch this.
+
+Suggested, not yet decided: add real cases like these to the eval and tune the prompt to keep "the company's products, executives or competitive position are part of the story"; re-run this eval after any change to the judge prompt or model.
 
 **Keynes forecasts and advice:** needed, not designed. See the open item in the Keynes design.
 
