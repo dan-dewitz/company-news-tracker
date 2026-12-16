@@ -66,6 +66,45 @@ def calls_needing_summary(con, slot=None):
     return [r[0] for r in rows]
 
 
+_CURRENT_SQL = """
+    with kept as (
+        select call_file, list_sort(list(article_id)) as ids
+        from article_calls where outcome = 'kept' group by call_file
+    )
+    select s.call_file, c.fetched_at, s.pub_date_min, s.pub_date_max,
+           coalesce(s.possibly_truncated, false), s.cited_ids, s.summary
+    from call_summaries s
+    join kept k using (call_file)
+    join api_calls c using (call_file)
+    where c.slot = ? and list_sort(s.given_ids) = k.ids and len(s.cited_ids) > 0
+    order by c.fetched_at desc, s.call_file desc
+"""
+_CURRENT_COLS = ["call_file", "fetched_at", "pub_date_min", "pub_date_max", "possibly_truncated", "cited_ids",
+                 "summary"]
+
+
+def current_summaries(con, slot, limit=None):
+    """A company's current summaries, newest poll first, for the answer step.
+
+    Current: the call still has kept articles, they are exactly the ones the summary was given, and the
+    summary cites at least one of them.
+    """
+    sql = _CURRENT_SQL + (f" limit {int(limit)}" if limit is not None else "")
+    return [dict(zip(_CURRENT_COLS, r)) for r in con.execute(sql, [slot]).fetchall()]
+
+
+def coverage(con, slot):
+    """How much of a company's news the current summaries cover."""
+    summaries = current_summaries(con, slot)
+    return {
+        "n_summaries": len(summaries),
+        "n_pending": len(calls_needing_summary(con, slot)),
+        "n_sample": sum(1 for s in summaries if s["possibly_truncated"]),
+        "latest_poll": summaries[0]["fetched_at"] if summaries else None,
+        "n_articles": len({i for s in summaries for i in s["cited_ids"]}),
+    }
+
+
 def _articles_block(articles):
     lines = []
     for a in articles:

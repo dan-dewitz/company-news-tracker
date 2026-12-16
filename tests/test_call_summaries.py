@@ -150,3 +150,70 @@ def test_stored_summary_citing_nothing_is_redone(raw, con):
     cs.store_summary(con, {"call_file": "20261215T010000Z_NVDA.json", "slot": "NVDA", "given_ids": ["a1"],
                            "cited_ids": [], "summary": "cut off and a"})
     assert cs.calls_needing_summary(con) == ["20261215T010000Z_NVDA.json"]
+
+
+# ---- loading summaries for the answer step ------------------------------------
+
+def three_nvda(raw, con, summarize=2, truncated_first=False):
+    first = [art(f"a{i}", f"A{i}") for i in range(10)] if truncated_first else [art("a1", "One")]
+    raw("20261215T010000Z", "NVDA", first)
+    raw("20261215T020000Z", "NVDA", [art("b1", "Bee")])
+    raw("20261215T030000Z", "NVDA", [art("c1", "Cee")])
+    load(con, raw)
+    for cf, cited in list(zip(["20261215T010000Z_NVDA.json", "20261215T020000Z_NVDA.json"],
+                              [["a1"], ["b1"]]))[:summarize]:
+        row = cs.summarize_call(con, cf, StubClient([ok(cited)]))
+        cs.store_summary(con, row)
+
+
+def test_current_summaries_newest_first(raw, con):
+    three_nvda(raw, con)
+    got = cs.current_summaries(con, "NVDA")
+    assert [s["call_file"] for s in got] == ["20261215T020000Z_NVDA.json", "20261215T010000Z_NVDA.json"]
+    assert got[0]["cited_ids"] == ["b1"] and got[0]["summary"] == "Something happened."
+    assert set(got[0]) == {"call_file", "fetched_at", "pub_date_min", "pub_date_max", "possibly_truncated",
+                           "cited_ids", "summary"}
+
+
+def test_current_summaries_only_this_slot(raw, con):
+    three_nvda(raw, con)
+    assert cs.current_summaries(con, "AMZN") == []
+
+
+def test_stale_summary_not_current(raw, con):
+    three_nvda(raw, con, summarize=0)
+    cs.store_summary(con, {"call_file": "20261215T010000Z_NVDA.json", "slot": "NVDA", "given_ids": ["old"],
+                           "cited_ids": ["old"], "summary": "old"})
+    assert cs.current_summaries(con, "NVDA") == []
+
+
+def test_summary_without_kept_articles_not_current(raw, con):
+    raw("20261215T010000Z", "NVDA", [art("a1", "One")])
+    raw("20261215T020000Z", "NVDA", [art("a1", "One")])  # all repeat_id: nothing kept
+    load(con, raw)
+    cs.store_summary(con, {"call_file": "20261215T020000Z_NVDA.json", "slot": "NVDA", "given_ids": [],
+                           "cited_ids": ["a1"], "summary": "left over"})
+    assert cs.current_summaries(con, "NVDA") == []
+
+
+def test_uncited_summary_not_current(raw, con):
+    three_nvda(raw, con, summarize=0)
+    cs.store_summary(con, {"call_file": "20261215T010000Z_NVDA.json", "slot": "NVDA", "given_ids": ["a1"],
+                           "cited_ids": [], "summary": "cut off"})
+    assert cs.current_summaries(con, "NVDA") == []
+
+
+def test_limit(raw, con):
+    three_nvda(raw, con)
+    cs.store_summary(con, cs.summarize_call(con, "20261215T030000Z_NVDA.json", StubClient([ok(["c1"])])))
+    got = cs.current_summaries(con, "NVDA", limit=2)
+    assert [s["call_file"][:16] for s in got] == ["20261215T030000Z", "20261215T020000Z"]
+
+
+def test_coverage_counts(raw, con):
+    three_nvda(raw, con, truncated_first=True)  # call 1 has 10 new articles -> possibly_truncated
+    first = cs.summarize_call(con, "20261215T010000Z_NVDA.json", StubClient([ok(["a0", "a1"])]))
+    cs.store_summary(con, first)
+    got = cs.coverage(con, "NVDA")
+    latest = con.execute("select fetched_at from api_calls where call_file = '20261215T020000Z_NVDA.json'").fetchone()[0]
+    assert got == {"n_summaries": 2, "n_pending": 1, "n_sample": 1, "latest_poll": latest, "n_articles": 3}
