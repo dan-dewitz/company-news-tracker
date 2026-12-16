@@ -1,4 +1,4 @@
-"""Answer page: what has the news said about a tracked company?
+"""Answer page: what has the news said about a tracked company in the last 24 hours (by collection time)?
 
     .venv/bin/streamlit run app.py
 
@@ -30,15 +30,7 @@ def ask(question):
 
 def fill_question():
     if st.session_state.pick:
-        st.session_state.question = f"What has the news said about {st.session_state.pick}?"
-
-
-def headline(result, article_id):
-    title, source, url = result["titles"].get(article_id, (None, None, None))
-    label = md(title or article_id)
-    if url:
-        label = f"[{label}]({url.replace(' ', '%20').replace(')', '%29')})"
-    return f"{label} ({md(source)})" if source else label
+        st.session_state.question = f"What has the news said about {st.session_state.pick} in the last 24 hours?"
 
 
 def show_prices(p):
@@ -53,7 +45,9 @@ def show_prices(p):
 
 
 def show(result):
-    st.header(f"{result['company']} ({result['ticker']})", divider="gray")
+    st.header(md(answer.title_line(result)), divider="gray")
+    if result.get("window"):
+        st.caption(answer.window_line(result["window"]))
     if result["message"]:
         st.warning(result["message"])
         return
@@ -65,8 +59,6 @@ def show(result):
             tone = theme["tone"]
             st.markdown(f"**{md(theme['title'])}** :{TONE_COLOR.get(tone, 'gray')}-badge[{md(tone)}]")
             st.markdown(md(theme["summary"]))
-            if theme["article_ids"]:
-                st.markdown("\n".join(f"- {headline(result, i)}" for i in theme["article_ids"]))
     if a["risks_catalysts"]:
         st.subheader("Risks and catalysts")
         st.markdown("\n".join(f"- {md(item)}" for item in a["risks_catalysts"]))
@@ -82,12 +74,13 @@ def show(result):
 
 st.set_page_config(page_title="Company news tracker")
 st.title("What has the news said?")
-st.caption("Answers come from summaries of the news collected for each company, with Yahoo prices.")
+st.caption("Answers come from summaries of the news collected for each company in the last 24 hours, "
+           "with Yahoo prices.")
 
 st.pills("Company", list(COMPANIES), key="pick", on_change=fill_question,
          format_func=lambda t: f"{COMPANIES[t]} ({t})")
 with st.form("ask_form", border=False):
-    st.text_input("Your question", key="question", placeholder="What has the news said about AMZN?")
+    st.text_input("Your question", key="question", placeholder="What has the news said about AMZN in the last 24 hours?")
     submitted = st.form_submit_button("Ask", type="primary", icon=":material/search:")
 
 if submitted:

@@ -11,7 +11,7 @@ from conftest import ROOT
 from tracker import answer
 
 APP = str(ROOT / "app.py")
-Q = "What has the news said about AMZN?"
+Q = "What has the news said about AMZN in the last 24 hours?"
 
 RESULT = {
     "ticker": "AMZN", "company": "Amazon",
@@ -19,8 +19,7 @@ RESULT = {
                  "latest_poll": datetime(2026, 12, 16, 2, 36, tzinfo=timezone.utc)},
     "answer": {
         "overview": "Wells Fargo lifted its target from $326 to $360.",
-        "themes": [{"title": "Nvidia payment terms", "summary": "A year to pay.", "tone": "mixed",
-                    "article_ids": ["a1"]}],
+        "themes": [{"title": "Nvidia payment terms", "summary": "A year to pay.", "tone": "mixed"}, {"title": "Chips [FT] deal", "summary": "More.", "tone": "neutral"}],
         "risks_catalysts": ["Risk: receivables"],
         "coverage_note": "Several polls were only a sample.",
     },
@@ -29,7 +28,8 @@ RESULT = {
                "windows": {"3m": {"change_pct": 2.0, "partial": False},
                            "1y": {"change_pct": 13.8, "partial": False},
                            "5y": {"change_pct": 50.0, "partial": True}}},
-    "titles": {"a1": ("Nvidia gives Amazon [FT] a year", "Firstpost", "https://example.com/a1")},
+    "window": {"start": datetime(2026, 12, 15, 15, 56, tzinfo=timezone.utc),
+               "end": datetime(2026, 12, 16, 15, 56, tzinfo=timezone.utc)},
     "message": None, "cost_usd": 0.0043,
 }
 
@@ -67,15 +67,17 @@ def test_pill_fills_in_question():
     with patch.object(answer, "ask") as fake:
         at = AppTest.from_file(APP, default_timeout=10).run()
         at.pills(key="pick").set_value("WMT").run()
-    assert at.text_input(key="question").value == "What has the news said about WMT?" and fake.call_count == 0
+    assert at.text_input(key="question").value == "What has the news said about WMT in the last 24 hours?" and fake.call_count == 0
 
 
 def test_answer_is_shown():
     at, fake = asked([RESULT])
     page = text(at)
     assert not at.exception and fake.call_args.args[0] == Q
-    assert "Amazon (AMZN)" in page and "16 poll summaries" in page and "Nvidia payment terms" in page
-    assert "https://example.com/a1" in page and "Risk: receivables" in page
+    assert "What the news said about Amazon in the last 24 hours" in page
+    assert "News we collected Dec 15, 10:56 AM – Dec 16, 10:56 AM ET" in page
+    assert "16 poll summaries" in page and "Nvidia payment terms" in page
+    assert "example.com" not in page and "Risk: receivables" in page
     assert "What would Keynes say?" in page and "In the long run" in page and "0.0043" in page
     assert [m.value for m in at.metric][1:] == ["+2.0%", "+13.8%", "+50.0%"]
     assert "partial" in at.metric[3].label
@@ -118,4 +120,4 @@ def test_same_question_is_asked_once_and_answer_stays():
         at.form_submit_button[0].click().run()
         at.form_submit_button[0].click().run()
         at.pills(key="pick").set_value("WMT").run()
-    assert fake.call_count == 1 and "Amazon (AMZN)" in text(at)
+    assert fake.call_count == 1 and "about Amazon in the last 24 hours" in text(at)
