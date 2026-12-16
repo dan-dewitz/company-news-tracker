@@ -134,6 +134,45 @@ def load_calls(raw_dir=None):
     return calls
 
 
+def _stamp_from_name(name):
+    try:  # e.g. 20261215T003343Z_NVDA.json
+        return datetime.strptime(name[:16], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
+def load_records(raw_dir=None):
+    """Return one dict per raw file, ordered by (fetched_at, file name). Read-only.
+
+    {"call_file", "fetched_at", "slot", "record", "error", "articles"}: `record` is None
+    for a file that isn't valid JSON; `articles` is response.results when it's a list.
+    """
+    out = []
+    for path in Path(raw_dir or RAW_DIR).rglob("*.json"):
+        try:
+            record = json.loads(path.read_text())
+        except (OSError, json.JSONDecodeError):
+            record = None
+        if not isinstance(record, dict):
+            out.append({"call_file": path.name, "fetched_at": _stamp_from_name(path.name),
+                        "slot": path.stem.split("_", 1)[-1], "record": None,
+                        "error": "file is not valid JSON", "articles": []})
+            continue
+        resp = record.get("response") if isinstance(record.get("response"), dict) else {}
+        results = resp.get("results")
+        out.append({
+            "call_file": path.name,
+            "fetched_at": _parse_time(record.get("fetched_at")) or _stamp_from_name(path.name),
+            "slot": record.get("slot"),
+            "record": record,
+            "error": _error_message(record),
+            "articles": [a for a in results if isinstance(a, dict)] if isinstance(results, list) else [],
+        })
+    far_past = datetime.min.replace(tzinfo=timezone.utc)
+    out.sort(key=lambda r: (r["fetched_at"] or far_past, r["call_file"]))
+    return out
+
+
 def call_status(call):
     """green: ok and 10 articles; yellow: ok but fewer than 10; red: failed."""
     if not call["ok"]:
