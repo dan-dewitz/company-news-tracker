@@ -32,8 +32,9 @@ The pipeline is run by hand, never automatically: before a demo, or after a stre
   and keeps `call_summaries`. A summary is redone only when the articles kept for its call change.
 - Dedup is per company: an article is kept in the first call that returned it for that company (by article id,
   then by normalized title), and dropped from later calls. `--slot NVDA` limits summaries to one company.
-- DuckDB allows one writer or several readers. Close `pipeline_monitor.py` before running it; if it's open, the
-  command says the database is in use.
+- DuckDB allows one writer or several readers. `pipeline_monitor.py` opens the database read-only only while it
+  draws, so it can stay open; a refresh during a run says the pipeline is running. If another process holds the
+  database, the command says it's in use and exits.
 
 ## Where the design docs live
 

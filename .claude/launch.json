@@ -4,8 +4,28 @@
     {
       "name": "monitor",
       "runtimeExecutable": ".venv/bin/streamlit",
-      "runtimeArgs": ["run", "monitor.py", "--server.port", "8501", "--server.headless", "true"],
+      "runtimeArgs": [
+        "run",
+        "monitor.py",
+        "--server.port",
+        "8501",
+        "--server.headless",
+        "true"
+      ],
       "port": 8501
+    },
+    {
+      "name": "pipeline-monitor",
+      "runtimeExecutable": ".venv/bin/streamlit",
+      "runtimeArgs": [
+        "run",
+        "pipeline_monitor.py",
+        "--server.port",
+        "8503",
+        "--server.headless",
+        "true"
+      ],
+      "port": 8503
     }
   ]
 }
