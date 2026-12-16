@@ -13,6 +13,7 @@
 ## Global Constraints
 
 - Model for both calls: `claude-haiku-5-5`, priced $0.10 input / $0.50 output per 1M tokens. Import `MODEL` from `tracker.query_guard`; don't redefine it.
+- Haiku 5.5 thinks by default and thinking counts against `max_tokens` (2026-12-15 try-out, see the spec). Call 1: `max_tokens=8000`. Call 2: `output_config={"effort": "low"}`, `max_tokens=2000`. A response with `stop_reason == "max_tokens"` or no text block is a failure, never parsed.
 - Never write to, move or delete anything in `data/raw/` or `data/probes/` (CLAUDE.md). Tests use their own temporary raw folder.
 - Tests make no network calls and need no API key. Claude is stubbed like `StubClient` in `tests/test_query_guard.py`; Yahoo is stubbed through an injected `fetch` function.
 - The user's question always goes to Claude through `query_guard.wrap_query()`, never as raw text.
@@ -25,7 +26,7 @@
 ## Review Focus
 
 1. **A company with no collected articles** (fresh install, or all of its calls failed): the user should get a plain "no news collected yet" message, with no Claude calls and no crash. → Task 3 test `test_no_articles_skips_claude`.
-2. **Call 1 refuses or returns invalid JSON:** the user should see a fixed "couldn't produce an answer" message, and the Keynes call should be skipped (nothing true for it to build on). → Task 3 test `test_answer_call_failure_skips_keynes`.
+2. **Call 1 refuses, returns invalid JSON or is cut off at `max_tokens`:** the user should see a fixed "couldn't produce an answer" message, and the Keynes call should be skipped (nothing true for it to build on). → Task 3 test `test_answer_call_failure_skips_keynes`.
 3. **Yahoo fails or returns an empty history:** the answer and the Keynes reading still appear, with "Price data unavailable", and the failure isn't cached. → Task 2 tests `test_fetch_failure_returns_none_and_is_not_cached` and `test_empty_history_returns_none`.
 4. **A stock with less than 5 years of history**, or a window that starts before the data begins: the window uses the earliest available close and is marked `partial`, so Keynes isn't told "5-year change" for 2 years of data. → Task 2 test `test_short_history_marks_partial`.
 5. **A question naming two companies** ("Compare Amazon and Walmart"): the guard returns two tickers, and the user should get an answer for each, not just the first. → Task 3 test `test_two_tickers_answered_separately`.
@@ -186,6 +187,8 @@ def test_prices_unavailable_still_answers():  # get_prices returns None -> keyne
 def test_guard_rejection_returns_reply():  # guard label off_topic -> returns str, only 1 create call
 def test_no_articles_skips_claude(tmp_path):  # empty raw dir -> message set, answer/keynes None, only the guard call made
 def test_answer_call_failure_skips_keynes():  # call-1 reply "not json" -> message set, keynes None, 2 create calls total
+def test_answer_cut_off_counts_as_failure():  # call-1 stop_reason "max_tokens" with valid-looking JSON -> same as above
+def test_keynes_without_text_is_none():  # call-2 content is only a thinking block -> keynes None, answer still returned, no crash
 def test_two_tickers_answered_separately():  # guard tickers ["AMZN","WMT"] -> 2 results, 5 create calls
 def test_caps_articles_newest_first():  # 501 articles -> 500 sent, the oldest left out, log has "truncated": true
 ```
@@ -197,7 +200,7 @@ Expected: FAIL with `ModuleNotFoundError: No module named 'tracker.answer'`.
 
 - [ ] **Step 3: Implement `tracker/answer.py`**
 
-Follow `query_guard.classify` for the API call style (`output_config` with a `json_schema` format for call 1; plain text for call 2, `max_tokens` around 600). Articles go to call 1 as one compact line each: `id | published date | source | sentiment | title — description`. In `ask`, run `get_prices` in a `ThreadPoolExecutor` while call 1 runs. The guard's own usage is logged too: give `classify` access to the response's usage, or wrap the client so it records the usage of every call (the implementer chooses; don't change what `classify` returns).
+Follow `query_guard.classify` for the API call style (`output_config` with a `json_schema` format for call 1; plain text for call 2; `max_tokens` and effort as in Global Constraints. Take the first `text` block, skipping thinking blocks). Articles go to call 1 as one compact line each: `id | published date | source | sentiment | title — description`. In `ask`, run `get_prices` in a `ThreadPoolExecutor` while call 1 runs. The guard's own usage is logged too: give `classify` access to the response's usage, or wrap the client so it records the usage of every call (the implementer chooses; don't change what `classify` returns).
 
 The system prompt for call 1 restates the spec rules: use only the given articles, cite ids, say when coverage is thin. The Keynes system prompt carries the spec's "Keynes reading" bullets: his ideas where they fit (animal spirits, beauty contest, "in the long run", unmeasurable uncertainty, liquidity preference), news tone set against the three price windows, about 150 words in a light Keynes voice, no forecasts or advice, and mention any `partial` window or missing prices.
 
@@ -206,10 +209,10 @@ The system prompt for call 1 restates the spec rules: use only the given article
 Run: `.venv/bin/python -m pytest tests/ -v`
 Expected: all PASS.
 
-- [ ] **Step 5: Live check and first cost reading (3 small Claude calls, about $0.005; no NewsData credits)**
+- [ ] **Step 5: Live check and first cost reading (3 Claude calls, about $0.007 for AMZN per the try-out; no NewsData credits)**
 
 Run: `.venv/bin/python -m tracker.answer "What has the news said about AMZN?"`
-Expected: an overview with cited titles, prices, a `What would Keynes say?` section and a cost line. Run `tail -1 logs/answers.jsonl` and report the per-call tokens and cost to the user. Read the Keynes text for forecasts or advice; if any appear, tighten the prompt.
+Expected: an overview with cited titles, prices, a `What would Keynes say?` section and a cost line. Run `tail -1 logs/answers.jsonl` and report the per-call tokens and cost to the user. Read the Keynes text for forecasts or advice; if any appear, tighten the prompt. Compare with the try-out (call 1 about 39k in / 3–5k out, call 2 about 1k in / 0.6k out) and say if it differs much.
 
 - [ ] **Step 6: Commit**
 

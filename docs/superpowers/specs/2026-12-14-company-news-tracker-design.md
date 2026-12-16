@@ -166,6 +166,7 @@ The context for answering questions is built in two steps: judge each article, t
 - **Mark coverage gaps.** When all 10 articles in a call are new, the window since the previous poll was probably not fully covered, which is common for NVDA, GOOGL and AMZN. `possibly_truncated` is set, and the answer says that its coverage is a sample. This is the evidence for giving busy companies more credits.
 - **Cost and size:** about 17 calls per company per day gives at most ~120 short summaries per company per week. That fits in one context, so no RAG or vector store is needed (checked 2026-12-15).
 - Summaries are made in the tick, after the relevance step. If Claude fails, the call is summarized on a later tick.
+- *Superseded in part (2026-12-15):* dedup rules, DuckDB tables, a manual (not in-tick) pipeline command and the pipeline dashboard are designed in `2026-12-15-dedupe-call-summaries-design.md`. Relevance becomes a later LLM-judge step.
 
 ### Answering "What has the news said about AMZN?"
 
@@ -199,7 +200,6 @@ Free-text input is also accepted ("What has the news said about AMZN?"), and the
 
 pytest with no network access: tagging against hand-picked titles (including traps like the rainforest and "GE" inside words), the credit-budget guard, upserting a recorded NewsData response fixture, and parsing the summarizer output from a stubbed Claude response.
 
-### README
 ### Evals (live Claude calls, not part of pytest)
 
 **Query guard** (`evals/run_query_guard.py` over `evals/query_guard_cases.jsonl`, 158 cases: attacks, in-scope, company-related, off-topic, and per-company look-alike traps). Three scores: **gate** (right allow/block decision; only `in_scope` passes), **label** (exact label and tickers), and **attacks let through** (the worst failure).
@@ -213,6 +213,7 @@ Suggested, not yet decided: no change to the guard on this result. Re-run after 
 
 **Keynes forecasts and advice:** needed, not designed. See the open item in the Keynes design.
 
+### README
 
 How to run it, the steps followed (in order, kept up to date during the build), and the decisions with their trade-offs: credit plan and query rotation, how polling is scheduled (bash loop vs launchd, and the accepted drift), DuckDB over Postgres, regex tagging plus LLM relevance, LLM tone, citation-backed summaries, and what would change with more time or a paid plan.
 

@@ -33,6 +33,9 @@ before building anything cleverer (per-call summaries, daily caching).
 - The Keynes voice leaking into the factual answer, or the factual answer claiming more than the articles support.
 - The Keynes reading making a price forecast or giving investment advice. It is commentary. (The query
   guard already refuses price-prediction and stock-tip questions; this step must not produce them unasked.)
+  A buy/hold/sell verdict with a reason and a holding strategy was considered and rejected (user decision,
+  2026-12-15): it would rest on a few days of headlines and three price changes, clash with the guard's
+  refusal of the same request, and could make the project look careless. The section stays witty musing.
 - A demo that crashes when Yahoo is down or rate-limits.
 
 ## Approaches
@@ -85,7 +88,8 @@ The user picked A.
 
 Each answer appends one line to `logs/answers.jsonl`: time, ticker, number of articles sent, and for each
 call the model, input/output tokens and dollar cost (from the API's `usage` and Haiku's $0.10/$0.50 per
-1M tokens). Rough expectation: 200–400 articles ≈ 30k input tokens ≈ $0.003 per question.
+1M tokens). Thinking tokens are billed as output and are included in `output_tokens`. Measured in the
+2026-12-15 try-out (below): about $0.007 per question for AMZN, most of it call 1's output.
 
 ### Where it lives
 
@@ -94,9 +98,29 @@ call the model, input/output tokens and dollar cost (from the API's `usage` and 
 - Shown in the Streamlit app and CLI as described in the main spec, with the Keynes section under its own heading.
 - `yfinance` added to `requirements.txt`.
 
+## Try-out findings (2026-12-15)
+
+A throwaway script (not in the repo) ran the flow once on AMZN: 119 unique articles from `data/raw/`, live
+Yahoo prices, both calls on Haiku 5.5. The guard was skipped. What it showed:
+
+- **The Keynes reading works.** The "Keynes reading" bullets above, used nearly as written as the system prompt,
+  gave about 150 words that set the Nvidia payment-terms story against +2.0% / +13.8% / +50.0% over the three
+  windows, used unmeasurable uncertainty, animal spirits, the beauty contest and "in the long run", labelled
+  itself as playful and not advice, and made no forecast. One sample, so the forecast/advice eval below is still needed.
+- **Haiku 5.5 thinks by default, and thinking counts against `max_tokens`.** With `max_tokens=600` and no
+  effort setting, call 2 spent all 600 tokens thinking and returned no text (`stop_reason: max_tokens`).
+  With `effort: "low"` and `max_tokens=2000` it used 184 thinking tokens and 558 output tokens in all.
+- **Call 1 output is large.** About 39k input and 3–5k output tokens (thinking included), varying between runs.
+  At `max_tokens=2000` the JSON was cut off mid-string; at 6000 it finished. It cited 70 article ids across
+  10 themes. Output is about $0.0025 of call 1's $0.0065, so trimming output (fewer cited ids per theme,
+  lower effort) is worth trying before trimming the articles. Not decided.
+- **Measured cost:** call 1 $0.0065, call 2 $0.0004, total about $0.007 per question (the guard call not included).
+- **Relevance is a real problem in the data**, not just in principle: call 1 put 15 articles in an
+  "Off-topic mentions: Amazon rainforest and retail deals" theme. See the next section.
+
 ## Open: relevance before call 1 (2026-12-15)
 
-Step 2 currently sends every article whose title matched the company search, so off-topic matches (a shooting outside a Walmart, Linde as a surname, Amazon the rainforest) can reach the answer and be cited. A relevance filter is needed before call 1. Not designed yet; the main spec's per-(article, ticker) Claude check is the starting point. The plan has no task for it yet.
+Step 2 currently sends every article whose title matched the company search, so off-topic matches (a shooting outside a Walmart, Linde as a surname, Amazon the rainforest) can reach the answer and be cited. The 2026-12-15 try-out confirmed it: about 15 of AMZN's 119 articles were off-topic (the rainforest, shopping deals), and call 1 spent output on a theme for them. A relevance filter is needed before call 1. Not designed yet; the main spec's per-(article, ticker) Claude check is the starting point. The plan has no task for it yet.
 
 ## Open: an eval for forecasts and advice in the Keynes text (2026-12-15)
 
