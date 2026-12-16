@@ -132,7 +132,8 @@ def answer_news(question, ticker, summaries, client, titles=None):
     try:
         response = client.messages.create(
             model=MODEL, max_tokens=8000, system=ANSWER_SYSTEM,
-            output_config={"format": {"type": "json_schema", "schema": ANSWER_SCHEMA}},
+            # low effort: no thinking, about 8 s instead of 15-20 s, with comparable answers (checked 2026-12-16)
+            output_config={"effort": "low", "format": {"type": "json_schema", "schema": ANSWER_SCHEMA}},
             messages=[{"role": "user", "content": content}],
         )
     except Exception as exc:  # overloaded, rate limit, timeout: the user gets the fixed message

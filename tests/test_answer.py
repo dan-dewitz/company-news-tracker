@@ -113,6 +113,13 @@ def test_keynes_prompt_gets_prices_not_raw_rows(path, tmp_path):
     assert stub.calls[2]["output_config"]["effort"] == "low"
 
 
+def test_answer_call_uses_low_effort(path, tmp_path):
+    stub = Stub(GUARD_AMZN, ANSWER, "Keynes.")
+    run(stub, path, tmp_path)
+    assert stub.calls[1]["output_config"]["effort"] == "low"
+    assert stub.calls[1]["output_config"]["format"]["type"] == "json_schema"
+
+
 def test_prices_unavailable_still_answers(path, tmp_path):
     stub = Stub(GUARD_AMZN, ANSWER, "Keynes.")
     out = run(stub, path, tmp_path, prices=lambda t: None)

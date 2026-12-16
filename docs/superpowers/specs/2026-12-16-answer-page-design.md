@@ -25,7 +25,7 @@ The page is a front end for `tracker.answer.ask()`: same guard, same summaries, 
 
 ## Decisions
 
-- **Ask only on Ask.** A question costs about $0.004 and takes about 25 seconds, so the question box and button are a
+- **Ask only on Ask.** A question costs about $0.003 and takes about 15 seconds, so the question box and button are a
   form, a spinner shows while it runs, and the answer to the same question is reused for 10 minutes
   (`st.cache_data`, ttl 600). The last answer stays on the page when a pill is clicked.
 - **Dropped from the old sketch:** the tone-over-time chart and article table (articles no longer get a tone; only

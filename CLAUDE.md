@@ -28,7 +28,7 @@ The pipeline is run by hand, never automatically: before a demo, or after a stre
 .venv/bin/python -m tracker.pipeline                  # judge every new article, summarize every call missing one
 .venv/bin/python -m tracker.pipeline --no-judge       # summaries only; calls with unjudged articles wait
 .venv/bin/streamlit run pipeline_monitor.py           # the funnel from raw articles to summaries
-.venv/bin/streamlit run app.py                        # the answer page (about $0.004 a question)
+.venv/bin/streamlit run app.py                        # the answer page (about $0.003 and 15 s a question)
 ```
 
 - It only reads `data/raw/`. It rebuilds `api_calls`, `article_calls` and `articles` from scratch on every run,

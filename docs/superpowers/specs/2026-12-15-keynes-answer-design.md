@@ -121,6 +121,11 @@ Yahoo prices, both calls on Haiku 5.5. The guard was skipped. What it showed:
   At `max_tokens=2000` the JSON was cut off mid-string; at 6000 it finished. It cited 70 article ids across
   10 themes. Output is about $0.0025 of call 1's $0.0065, so trimming output (fewer cited ids per theme,
   lower effort) is worth trying before trimming the articles. Not decided.
+  *Decided 2026-12-16 (user): call 1 runs at `effort: "low"`. Default effort thinks first (3.4–4.3k output
+  tokens, 16–20 s on GOOGL, NVDA and XOM); low skips thinking (about 1.7k tokens, 8–9 s), a question drops from
+  about 20 s to 13 s and $0.004 to $0.003. Answers compared side by side on GOOGL, NVDA, XOM and LIN were
+  comparable, with no invalid ids. Differences seen: low folded GOOGL's lawsuit theme away, and on LIN cited a
+  Linde Material Handling forklift story that default effort left out as not about Linde plc.*
 - **Measured cost:** call 1 $0.0065, call 2 $0.0004, total about $0.007 per question (the guard call not included).
 - **Relevance is a real problem in the data**, not just in principle: call 1 put 15 articles in an
   "Off-topic mentions: Amazon rainforest and retail deals" theme. See the next section.

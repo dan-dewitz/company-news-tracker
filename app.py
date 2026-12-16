@@ -4,7 +4,7 @@
 
 A front end for tracker.answer.ask(): the query guard, the company's call summaries in data/news.duckdb
 (build them with `python -m tracker.pipeline`), Yahoo prices and a Keynes reading. Each question costs about
-$0.004 and takes about 25 seconds, so the page asks only when Ask is pressed and reuses an answer for 10 minutes.
+$0.003 and takes about 15 seconds, so the page asks only when Ask is pressed and reuses an answer for 10 minutes.
 """
 
 import re
@@ -96,7 +96,7 @@ if submitted:
         st.warning("Type a question or pick a company first.")
     else:
         st.session_state.error = None
-        with st.spinner("Reading the news summaries and asking Claude (about 25 seconds)..."):
+        with st.spinner("Reading the news summaries and asking Claude (about 15 seconds)..."):
             try:
                 st.session_state.out = ask(question)
             except Exception as exc:  # e.g. no API credentials: show it rather than a traceback
