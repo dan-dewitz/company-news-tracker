@@ -136,3 +136,9 @@ def test_main_no_summaries(tmp_path, capsys):
     c.close()
     assert rsg.main(["--db", str(path)]) == 1
     assert "No current summaries to grade" in capsys.readouterr().out
+
+
+def test_judge_prompt_has_poll_time(con):
+    """The summarizer is told when the poll ran, so the judge must be too (a summary may repeat it)."""
+    item = next(i for i in sample_summaries(con, slots=["WELL"]))
+    assert "Polled at: 2026-12-15 06:00 UTC" in judge_prompt(item)

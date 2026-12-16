@@ -87,7 +87,9 @@ def sample_summaries(con, per_slot=3, seed=0, slots=None):
 
 def judge_prompt(item):
     company = COMPANIES.get(item["slot"], item["slot"])
-    return (f"Company: {company} ({item['slot']})\n\n"
+    t = item["fetched_at"]
+    when = t.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC") if t else "unknown"  # as the summarizer saw it
+    return (f"Company: {company} ({item['slot']})\nPolled at: {when}\n\n"
             f"The articles the summary was written from:\n{cs._articles_block(item['articles'])}\n\n"
             f"The summary to check:\n<summary>\n{item['summary']}\n</summary>")
 
