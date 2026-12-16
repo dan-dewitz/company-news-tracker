@@ -260,15 +260,20 @@ def ask(question, client=None, db_path=db.DB_PATH, log_path=LOG_PATH, get_prices
     return results
 
 
+def coverage_line(cov):
+    """One line on what an answer was built from, for the CLI and the answer page."""
+    latest = cov["latest_poll"].astimezone(ET).strftime("%b %d %I:%M %p ET") if cov["latest_poll"] else "—"
+    return (f"From {cov['n_summaries']} poll summaries ({cov['n_articles']} articles), latest {latest}; "
+            f"{cov['n_pending']} polls not summarized yet; {cov['n_sample']} were only a sample.")
+
+
 def _print(result):
     print(f"\n=== {result['company']} ({result['ticker']}) ===")
     if result["message"]:
         print(result["message"])
         return
     a, cov = result["answer"], result["coverage"]
-    latest = cov["latest_poll"].astimezone(ET).strftime("%b %d %I:%M %p ET") if cov["latest_poll"] else "—"
-    print(f"From {cov['n_summaries']} poll summaries ({cov['n_articles']} articles), latest {latest}; "
-          f"{cov['n_pending']} polls not summarized yet; {cov['n_sample']} were only a sample.\n")
+    print(coverage_line(cov) + "\n")
     print(a["overview"], "\n")
     for t in a["themes"]:
         print(f"- {t['title']} [{t['tone']}]: {t['summary']}")

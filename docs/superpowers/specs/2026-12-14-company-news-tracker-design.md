@@ -180,6 +180,8 @@ The context for answering questions is built in two steps: judge each article, t
 
 ### Dashboard (Streamlit, `app.py`)
 
+*Superseded (2026-12-16) by [the answer page design](2026-12-16-answer-page-design.md): articles no longer get a tone, so the tone chart, article table and window are dropped.*
+
 ```
 [ Ticker: AMZN ▾ ]  [ Window: last 7 days ▾ ]  [ Ask ]
 -----------------------------------------------------

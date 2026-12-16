@@ -28,6 +28,7 @@ The pipeline is run by hand, never automatically: before a demo, or after a stre
 .venv/bin/python -m tracker.pipeline                  # judge every new article, summarize every call missing one
 .venv/bin/python -m tracker.pipeline --no-judge       # summaries only; calls with unjudged articles wait
 .venv/bin/streamlit run pipeline_monitor.py           # the funnel from raw articles to summaries
+.venv/bin/streamlit run app.py                        # the answer page (about $0.004 a question)
 ```
 
 - It only reads `data/raw/`. It rebuilds `api_calls`, `article_calls` and `articles` from scratch on every run,
@@ -53,6 +54,8 @@ The pipeline is run by hand, never automatically: before a demo, or after a stre
   reading and Yahoo prices. It extends the main spec's "Answering" section. Call 1 reads the call summaries in
   `data/news.duckdb`, not raw articles (decided 2026-12-15). Built: `python -m tracker.answer "What has the news said about AMZN?"`.
 - `docs/superpowers/plans/2026-12-15-keynes-answer.md`: the step-by-step build plan for that design.
+- `docs/superpowers/specs/2026-12-16-answer-page-design.md`: the Streamlit answer page (`app.py`), a front end for
+  `tracker.answer.ask()`. Replaces the dashboard sketch in the main spec. Built.
 - `docs/superpowers/specs/2026-12-15-dedupe-call-summaries-design.md`: per-company dedup, per-call Haiku summaries,
   DuckDB tables and the pipeline dashboard. Built (`python -m tracker.pipeline`, `pipeline_monitor.py`).
 - `docs/superpowers/plans/2026-12-15-dedupe-call-summaries.md`: the build plan for that design.

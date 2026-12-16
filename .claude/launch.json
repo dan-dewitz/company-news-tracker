@@ -26,6 +26,19 @@
         "true"
       ],
       "port": 8503
+    },
+    {
+      "name": "answer-page",
+      "runtimeExecutable": ".venv/bin/streamlit",
+      "runtimeArgs": [
+        "run",
+        "app.py",
+        "--server.port",
+        "8504",
+        "--server.headless",
+        "true"
+      ],
+      "port": 8504
     }
   ]
 }
