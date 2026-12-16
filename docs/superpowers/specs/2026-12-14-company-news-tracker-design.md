@@ -170,6 +170,8 @@ The context for answering questions is built in two steps: judge each article, t
 
 ### Answering "What has the news said about AMZN?"
 
+*Update (user decision, 2026-12-16):* the answer covers the last 24 hours of collected news and cites no articles. Design: [`2026-12-16-24-hour-answer-design.md`](2026-12-16-24-hour-answer-design.md).
+
 *Planned next step (user decision, 2026-12-15), not yet built:* a first version that sends all of a company's articles straight to Claude (no per-call summaries yet) and logs the cost of each answer, then adds a second call: a "What would Keynes say?" reading that uses Yahoo price history (current price, 3 months, 1 year, 5 years). Design: `2026-12-15-keynes-answer-design.md`. Plan: `../plans/2026-12-15-keynes-answer.md`. The description below is the fuller version to come later.
 
 - **Test that supports answering from summaries (2026-12-15):** "What has the news said about AMZN?" with the same prompt and Haiku 5.5: from 126 articles, 41,158 input tokens, $0.0068, 42 s, 51 articles cited; from 15 call summaries, 7,345 input tokens, $0.0030, 22 s, 29 cited. Same lead story; the article answer was broader (a security-incidents theme the summaries had dropped). Recorded in the README's decisions.

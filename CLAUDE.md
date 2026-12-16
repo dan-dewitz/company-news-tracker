@@ -56,6 +56,8 @@ The pipeline is run by hand, never automatically: before a demo, or after a stre
 - `docs/superpowers/plans/2026-12-15-keynes-answer.md`: the step-by-step build plan for that design.
 - `docs/superpowers/specs/2026-12-16-answer-page-design.md`: the Streamlit answer page (`app.py`), a front end for
   `tracker.answer.ask()`. Replaces the dashboard sketch in the main spec. Built.
+- `docs/superpowers/specs/2026-12-16-24-hour-answer-design.md`: the answer covers news collected in the last 24
+  hours (by collection time, not publication time), with no citations in summaries or the answer. Not built yet.
 - `docs/superpowers/specs/2026-12-15-dedupe-call-summaries-design.md`: per-company dedup, per-call Haiku summaries,
   DuckDB tables and the pipeline dashboard. Built (`python -m tracker.pipeline`, `pipeline_monitor.py`).
 - `docs/superpowers/plans/2026-12-15-dedupe-call-summaries.md`: the build plan for that design.
