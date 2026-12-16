@@ -5,18 +5,20 @@ Extends: `2026-12-14-company-news-tracker-design.md` (the "Answering" section)
 
 ## Intent
 
-When someone asks about a tracked company, answer from all the news collected for it, then add a short
+When someone asks about a tracked company, answer from its per-call news summaries, then add a short
 reading of the situation as John Maynard Keynes might give it, using the company's stock price history.
 
 Keynes is there for personality: he's an economist the author knows well, and it's a fun, distinctive
 touch for the interview demo. The factual answer is still the main product.
 
-A second aim is to **find out what answering costs** when all of a company's news goes into the prompt,
-before building anything cleverer (per-call summaries, daily caching).
+A second aim is to **log what every answer costs**. The first idea was to send all of a company's articles; a
+2026-12-15 comparison (README, "Answer from per-call summaries") showed the call summaries give the same main
+story at less than half the cost and time, so **call 1 reads call summaries (user decision, 2026-12-15)**. The
+summaries come from `2026-12-15-dedupe-call-summaries-design.md`.
 
 ## Goals
 
-- Answer a question from all stored articles for the company, citing article ids.
+- Answer a question from the company's current call summaries in `data/news.duckdb`, citing article ids.
 - Fetch prices from Yahoo **at question time**: the current price, plus change over 3 months, 1 year and 5 years.
 - Give a Keynes-style reading based on the question, the answer and the price numbers.
 - Log the tokens and cost of every answer, for each of the two calls.
@@ -25,7 +27,8 @@ before building anything cleverer (per-call summaries, daily caching).
 
 - Daily batch runs or caching of answers (considered and set aside, 2026-12-15).
 - The "24-hour news" morning/noon/night breakdown (considered and set aside, 2026-12-15).
-- The per-call summary layer from the main spec. Articles go into the prompt directly.
+- Making summaries at question time. Calls not yet summarized are left out, and the answer says so; run
+  `python -m tracker.pipeline` first for full coverage.
 - Storing price history.
 
 ## Anti-goals
@@ -53,13 +56,15 @@ The user picked A.
 ### Flow (per question)
 
 1. `query_guard.classify()` as today. Only `in_scope` continues. Use each ticker it returns (usually one).
-2. **Load articles** for the ticker from `data/raw/` (via `collection.py`): every article the company's calls
-   returned, de-duplicated by article id, dropping `duplicate: true`. For each: id, published time,
-   title, description, source name, NewsData `ai.sentiment` label.
-3. **Call 1, the answer** (Claude Haiku 5.5): the question as data inside tags, plus the articles. It returns
-   a structured answer: a 2–3 sentence overview, 3–5 themes with tone and backing article ids, and notable
-   risks/catalysts. Rules: use only the given articles, cite ids, say when coverage is thin. Code drops any
-   cited id that wasn't in the input.
+2. **Load call summaries** for the ticker from `data/news.duckdb` (read-only): only current ones (their
+   `given_ids` still match the call's kept articles and they cite at least one), newest first. For each: poll
+   time, publication range, whether the poll was only a sample (`possibly_truncated`), its `cited_ids` and the
+   summary text. Also count the company's calls that have new articles but no current summary.
+3. **Call 1, the answer** (Claude Haiku 5.5): the question as data inside tags, plus the summaries. It returns
+   a structured answer: a 2–3 sentence overview, 3–5 themes with tone and backing article ids, notable
+   risks/catalysts, and a one-sentence coverage note. Rules: use only the given summaries, cite article ids from
+   them, leave out material that isn't really about the company, say when coverage is thin or only a sample.
+   Code drops any cited id that isn't in the summaries' `cited_ids`.
 4. **Fetch prices** (yfinance, can run alongside call 1): current/last price, and for each of 3 months,
    1 year and 5 years the start price, % change, high and low. All computed in code from one 5-year daily
    history download. The model gets only those numbers, never the raw rows.
@@ -86,10 +91,11 @@ The user picked A.
 
 ### Cost logging
 
-Each answer appends one line to `logs/answers.jsonl`: time, ticker, number of articles sent, and for each
+Each answer appends one line to `logs/answers.jsonl`: time, ticker, number of summaries sent, and for each
 call the model, input/output tokens and dollar cost (from the API's `usage` and Haiku's $0.10/$0.50 per
 1M tokens). Thinking tokens are billed as output and are included in `output_tokens`. Measured in the
-2026-12-15 try-out (below): about $0.007 per question for AMZN, most of it call 1's output.
+2026-12-15 try-out (below): about $0.007 per question for AMZN from all articles. From summaries, call 1 cost
+$0.0030 in the comparison, so expect about $0.0035 per question with call 2.
 
 ### Where it lives
 
@@ -129,6 +135,6 @@ The Keynes call sees prices over three windows, which comes close to inviting "t
 ## Left to the builder
 
 - Exact prompt wording and output schemas.
-- What happens if a company's articles grow past a sensible prompt size (not expected yet: log it and keep the newest).
+- What happens if a company's summaries grow past a sensible prompt size (about 17 a day, so not expected yet: keep the newest 200 and log it).
 - Tests without network access: window maths on a fixed price series, the id-citation filter, a Yahoo failure path, and cost calculation from a stubbed `usage`.
 - Look up current Anthropic SDK usage at build time (claude-api skill).

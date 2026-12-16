@@ -41,7 +41,8 @@ The pipeline is run by hand, never automatically: before a demo, or after a stre
 - `docs/superpowers/specs/2026-12-14-company-news-tracker-design.md`: the main design. Intent, constraints,
   probe findings, and the user's decisions with dates. Read it before changing how data is collected or answered.
 - `docs/superpowers/specs/2026-12-15-keynes-answer-design.md`: the answer step with the "What would Keynes say?"
-  reading and Yahoo prices. It extends the main spec's "Answering" section. Not built yet.
+  reading and Yahoo prices. It extends the main spec's "Answering" section. Call 1 reads the call summaries in
+  `data/news.duckdb`, not raw articles (decided 2026-12-15). Not built yet.
 - `docs/superpowers/plans/2026-12-15-keynes-answer.md`: the step-by-step build plan for that design.
 - `docs/superpowers/specs/2026-12-15-dedupe-call-summaries-design.md`: per-company dedup, per-call Haiku summaries,
   DuckDB tables and the pipeline dashboard. Built before the Keynes answer, which will then read call summaries. Not built yet.
