@@ -185,6 +185,9 @@ def main(argv=None):
     ap.add_argument("--db", default=str(db.DB_PATH))
     args = ap.parse_args(argv)
 
+    if not Path(args.db).exists():
+        print("No news database yet. Run `python -m tracker.pipeline` first.")
+        return 1
     try:
         con = db.connect(args.db, read_only=True)
     except duckdb.Error:

@@ -142,3 +142,9 @@ def test_judge_prompt_has_poll_time(con):
     """The summarizer is told when the poll ran, so the judge must be too (a summary may repeat it)."""
     item = next(i for i in sample_summaries(con, slots=["WELL"]))
     assert "Polled at: 2026-12-15 06:00 UTC" in judge_prompt(item)
+
+
+def test_main_missing_db(tmp_path, capsys):
+    assert rsg.main(["--db", str(tmp_path / "nope.duckdb")]) == 1
+    out = capsys.readouterr().out
+    assert "No news database yet" in out and "busy" not in out
