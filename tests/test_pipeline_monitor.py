@@ -47,3 +47,11 @@ def test_load_summaries_for_slot(raw, tmp_path):
     df = pipeline_view.load_summaries(path, "NVDA")
     assert list(df.summary) == ["S"]
     assert pipeline_view.load_summaries(path, "AMZN").empty
+
+
+def test_load_funnel_db_without_derived_tables_returns_none(tmp_path):
+    path = tmp_path / "news.duckdb"
+    con = db.connect(path)
+    db.ensure_schema(con)  # a first run interrupted inside rebuild leaves only call_summaries
+    con.close()
+    assert pipeline_view.load_funnel(path) is None

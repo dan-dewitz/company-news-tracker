@@ -166,7 +166,8 @@ def load_records(raw_dir=None):
             "slot": record.get("slot"),
             "record": record,
             "error": _error_message(record),
-            "articles": [a for a in results if isinstance(a, dict)] if isinstance(results, list) else [],
+            "articles": ([a for a in results if isinstance(a, dict)]
+                         if isinstance(results, list) and _error_message(record) is None else []),
         })
     far_past = datetime.min.replace(tzinfo=timezone.utc)
     out.sort(key=lambda r: (r["fetched_at"] or far_past, r["call_file"]))

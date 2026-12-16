@@ -77,3 +77,12 @@ def test_adding_later_calls_keeps_earlier_outcomes(raw):
     before = outcomes(raw.dir)
     raw("20261215T040000Z", "NVDA", [art("a1", "One"), art("a4", "Four")])
     assert outcomes(raw.dir)[:len(before)] == before
+
+
+def test_failed_call_with_results_list_has_no_articles(raw):
+    path = raw("20261215T010000Z", "NVDA", [art("a1", "One")])
+    import json
+    rec = json.loads(path.read_text())
+    rec["response"]["status"] = "error"
+    path.write_text(json.dumps(rec))
+    assert collection.load_records(raw.dir)[0]["articles"] == []

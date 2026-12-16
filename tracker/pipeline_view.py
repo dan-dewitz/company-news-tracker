@@ -19,6 +19,8 @@ def _read(db_path, fn):
         return None  # a writer holds the lock (the pipeline is running)
     try:
         return fn(con)
+    except duckdb.CatalogException:
+        return None  # a first run stopped inside rebuild: tables not built yet
     finally:
         con.close()
 
