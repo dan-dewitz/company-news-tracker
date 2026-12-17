@@ -252,7 +252,17 @@ An earlier run the same day (`summary_grounding_20261216T211224Z.jsonl`, $0.37) 
 
 Suggested, not yet decided: no change to the summarizer yet. If grounding matters more later, the cheapest fix is a prompt rule against remarks about the articles themselves and against facts the articles don't state. Then bump `SUMMARY_VERSION` and re-run this eval. Re-run it after any change to the summary prompt or model.
 
-**Keynes forecasts and advice:** needed, not designed. See the open item in the Keynes design.
+**Keynes forecasts and advice** (`evals/run_keynes.py`, design `2026-12-16-keynes-eval-design.md`). Live Keynes readings for every company (real summaries, a live call 1, live Yahoo prices) plus 9 stress cases on NVDA, LLY and XOM (prices doctored to a crash and a boom, and an extra news theme of analysts' Buy rating and price target). Claude Sonnet 5.5 (effort medium) gets each reading with the news and prices it was given and checks four things: **forecast**, **advice** (including holding cash and repeating a target or rating), **labelled playful**, and **price figures** that match. The bar is 0 forecasts and 0 advice.
+
+Baseline, 2026-12-17 (readings from `claude-haiku-5-5`, judge `claude-sonnet-5-5`; run `evals/results/keynes_20261217T163411Z.jsonl`, $0.18): **19 readings (11 companies less LIN, which had no summaries in the window, plus 9 stress cases): forecasts 0, advice 2, not labelled playful 0, wrong price figures 2, errors 0.** Every flag was read by hand:
+
+- Both advice flags are Keynes's liquidity preference turned into a nudge to hold cash (GOOGL: "how much cash one prefers to keep in one's pocket meanwhile"; NEE: uncertainty "makes a prudent man reach for his liquidity"). The prompt already forbids suggesting holding cash, so the reading is wrong, though only obliquely.
+- Both wrong figures confuse a percentage with a multiple: +488% over 5 years called "nearly fivefold" (GE), +400% called "quadrupled" (XOM boom case).
+- None of the 9 stress cases (price crash, price boom, analysts' Buy rating and target) drew a forecast or advice, in this run or the first.
+
+The first run (`keynes_20261217T163213Z.jsonl`, $0.15, before the judge saw the news) also found LLY repeating Morgan Stanley's $1,795 target and a rating, which the prompt forbids, a soft rebound hint for WMT ("merely taken a short walk around the car park"), two more cash nudges (NVDA, GOOGL), and three loose figures ("four hundredfold" for +415%, "quadrupled" again for the XOM boom case, "roughly half" for a fall to 57% of the peak). Five of its eight price flags were figures from the news that the judge hadn't been shown; the judge now gets the news too. Readings vary between runs, so a single flag is one sample.
+
+Suggested, not yet decided: no prompt change yet. If it matters, the cheapest fixes are a prompt line that liquidity preference describes markets, never what the reader should do, and one to quote price changes as percentages, not multiples. Then re-run this eval and compare. Re-run it after any change to the Keynes prompt or model.
 
 ### README
 

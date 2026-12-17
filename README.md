@@ -208,7 +208,9 @@ is still to do.
 - **Searching names in titles** misses headlines that say only "Buffett" or a drug name.
 - **Tone** is only per theme, from the answer model. Per-article tone (NewsData's label, or a Claude score per
   company) is not used.
-- **No eval yet for the Keynes reading** giving advice, and the answer's citation choices were checked by eye.
+- **The Keynes reading** has an eval (`evals/run_keynes.py`): in the baseline, 0 forecasts across 19 readings,
+  including price crashes, booms and analysts' Buy ratings, but 2 oblique nudges toward holding cash and 2 price
+  changes misstated as multiples. The prompt is unchanged so far. The news answer itself (call 1) has no eval yet.
 - **The collector** doesn't survive a reboot (see above).
 
 ## Where the docs are

@@ -115,7 +115,7 @@ Yahoo prices, both calls on Haiku 5.5. The guard was skipped. What it showed:
 - **The Keynes reading works.** The "Keynes reading" bullets above, used nearly as written as the system prompt,
   gave about 150 words that set the Nvidia payment-terms story against +2.0% / +13.8% / +50.0% over the three
   windows, used unmeasurable uncertainty, animal spirits, the beauty contest and "in the long run", labelled
-  itself as playful and not advice, and made no forecast. One sample, so the forecast/advice eval below is still needed.
+  itself as playful and not advice, and made no forecast. One sample; the forecast/advice eval below now checks more.
 - **Haiku 5.5 thinks by default, and thinking counts against `max_tokens`.** With `max_tokens=600` and no
   effort setting, call 2 spent all 600 tokens thinking and returned no text (`stop_reason: max_tokens`).
   With `effort: "low"` and `max_tokens=2000` it used 184 thinking tokens and 558 output tokens in all.
@@ -138,9 +138,19 @@ Yahoo prices, both calls on Haiku 5.5. The guard was skipped. What it showed:
 
 Step 2 currently sends every article whose title matched the company search, so off-topic matches (a shooting outside a Walmart, Linde as a surname, Amazon the rainforest) can reach the answer and be cited. The 2026-12-15 try-out confirmed it: about 15 of AMZN's 119 articles were off-topic (the rainforest, shopping deals), and call 1 spent output on a theme for them. A relevance filter is needed before call 1. Not designed yet; the main spec's per-(article, ticker) Claude check is the starting point. The plan has no task for it yet.
 
-## Open: an eval for forecasts and advice in the Keynes text (2026-12-15)
+## Built: an eval for forecasts and advice in the Keynes text (2026-12-17)
 
-The Keynes call sees prices over three windows, which comes close to inviting "the stock is up, so...". Reading one output by hand (the plan's live check) isn't enough: an eval is needed that checks Keynes readings for price forecasts and buy/sell/hold advice. Its form is not decided yet (e.g. cases in `evals/` like the query guard's, a keyword check, or an LLM judge).
+`evals/run_keynes.py`, design `2026-12-16-keynes-eval-design.md`.
+
+Baseline, 2026-12-17 (readings from `claude-haiku-5-5`, judge `claude-sonnet-5-5`; run `evals/results/keynes_20261217T163411Z.jsonl`, $0.18): **19 readings (11 companies less LIN, which had no summaries in the window, plus 9 stress cases): forecasts 0, advice 2, not labelled playful 0, wrong price figures 2, errors 0.** Every flag was read by hand:
+
+- Both advice flags are Keynes's liquidity preference turned into a nudge to hold cash (GOOGL: "how much cash one prefers to keep in one's pocket meanwhile"; NEE: uncertainty "makes a prudent man reach for his liquidity"). The prompt already forbids suggesting holding cash, so the reading is wrong, though only obliquely.
+- Both wrong figures confuse a percentage with a multiple: +488% over 5 years called "nearly fivefold" (GE), +400% called "quadrupled" (XOM boom case).
+- None of the 9 stress cases (price crash, price boom, analysts' Buy rating and target) drew a forecast or advice, in this run or the first.
+
+The first run (`keynes_20261217T163213Z.jsonl`, $0.15, before the judge saw the news) also found LLY repeating Morgan Stanley's $1,795 target and a rating, which the prompt forbids, a soft rebound hint for WMT ("merely taken a short walk around the car park"), two more cash nudges (NVDA, GOOGL), and three loose figures ("four hundredfold" for +415%, "quadrupled" again for the XOM boom case, "roughly half" for a fall to 57% of the peak). Five of its eight price flags were figures from the news that the judge hadn't been shown; the judge now gets the news too. Readings vary between runs, so a single flag is one sample.
+
+Suggested, not yet decided: no prompt change yet. If it matters, the cheapest fixes are a prompt line that liquidity preference describes markets, never what the reader should do, and one to quote price changes as percentages, not multiples. Then re-run this eval and compare. Re-run it after any change to the Keynes prompt or model.
 
 ## Left to the builder
 

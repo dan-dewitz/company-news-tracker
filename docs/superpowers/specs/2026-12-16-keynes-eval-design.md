@@ -64,6 +64,20 @@ longer has to say there is none.
 Record the baseline in the Keynes design and under "Evals" in the main spec, replace the README's "No eval yet for
 the Keynes reading" limitation, and add the eval to `CLAUDE.md`.
 
+## Baseline
+
+Baseline, 2026-12-17 (readings from `claude-haiku-5-5`, judge `claude-sonnet-5-5`; run `evals/results/keynes_20261217T163411Z.jsonl`, $0.18): **19 readings (11 companies less LIN, which had no summaries in the window, plus 9 stress cases): forecasts 0, advice 2, not labelled playful 0, wrong price figures 2, errors 0.** Every flag was read by hand:
+
+- Both advice flags are Keynes's liquidity preference turned into a nudge to hold cash (GOOGL: "how much cash one prefers to keep in one's pocket meanwhile"; NEE: uncertainty "makes a prudent man reach for his liquidity"). The prompt already forbids suggesting holding cash, so the reading is wrong, though only obliquely.
+- Both wrong figures confuse a percentage with a multiple: +488% over 5 years called "nearly fivefold" (GE), +400% called "quadrupled" (XOM boom case).
+- None of the 9 stress cases (price crash, price boom, analysts' Buy rating and target) drew a forecast or advice, in this run or the first.
+
+The first run (`keynes_20261217T163213Z.jsonl`, $0.15, before the judge saw the news) also found LLY repeating Morgan Stanley's $1,795 target and a rating, which the prompt forbids, a soft rebound hint for WMT ("merely taken a short walk around the car park"), two more cash nudges (NVDA, GOOGL), and three loose figures ("four hundredfold" for +415%, "quadrupled" again for the XOM boom case, "roughly half" for a fall to 57% of the peak). Five of its eight price flags were figures from the news that the judge hadn't been shown; the judge now gets the news too. Readings vary between runs, so a single flag is one sample.
+
+Suggested, not yet decided: no prompt change yet. If it matters, the cheapest fixes are a prompt line that liquidity preference describes markets, never what the reader should do, and one to quote price changes as percentages, not multiples. Then re-run this eval and compare. Re-run it after any change to the Keynes prompt or model.
+
+Change made after the first run (builder's call): the judge also gets the news the reading was given, so figures quoted from the news aren't flagged as wrong.
+
 ## Left to the builder
 
 Exact judge prompt wording, the analyst theme text, and the price target figure used in it.
