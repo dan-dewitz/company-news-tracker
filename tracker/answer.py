@@ -28,6 +28,10 @@ LOG_PATH = ROOT / "logs" / "answers.jsonl"
 MAX_SUMMARIES = 200
 WINDOW = timedelta(hours=24)  # by collection time, ending at the newest poll of any company (user decision, 2026-12-16)
 ET = ZoneInfo("America/New_York")
+GUARD_FAILED = "Couldn't check the question right now. Please try again in a minute."
+BUSY = "The news database is busy (the pipeline is running). Try again in a minute."
+FAILED = "Couldn't produce an answer this time. Please try again."
+TRANSIENT = (GUARD_FAILED, BUSY, FAILED)  # messages that say to try again: never reuse an answer that has one
 
 STORY_SYSTEM = """\
 You give the short version of what the news has said about one company, using only the material given: \
@@ -163,7 +167,7 @@ def _load(db_path, ticker):
     try:
         con = db.connect(db_path, read_only=True)
     except duckdb.Error:
-        return "The news database is busy (the pipeline is running). Try again in a minute."
+        return BUSY
     try:
         end = call_summaries.window_end(con)
         window = {"start": end - WINDOW, "end": end} if end else None
@@ -179,7 +183,6 @@ def _load(db_path, ticker):
 
 
 _LOG_LOCK = threading.Lock()
-FAILED = "Couldn't produce an answer this time. Please try again."
 
 
 def _done(value):
@@ -289,7 +292,7 @@ def begin(question, client=None, db_path=db.DB_PATH, log_path=LOG_PATH, get_pric
         verdict = query_guard.classify(question, client=recorder)
     except Exception as exc:  # the guard couldn't run: never answer an unchecked question
         print(f"guard call failed: {exc}", file=sys.stderr)
-        return "Couldn't check the question right now. Please try again in a minute."
+        return GUARD_FAILED
     guard = _usage_record(recorder.usages[0]) if recorder.usages else None
     if not verdict.allowed:
         return verdict.reply()

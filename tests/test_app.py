@@ -126,3 +126,34 @@ def test_same_question_is_asked_once_and_answer_stays():
         at.form_submit_button[0].click().run()
         at.pills(key="pick").set_value("WMT").run()
     assert fake.call_count == 1 and "about Amazon in the last 24 hours" in text(at)
+
+
+# ---- final review fixes -------------------------------------------------------
+
+def test_both_failed_looks_the_same_live_and_shown_again():
+    live = text(asked([dict(RESULT, story=None, keynes=None)])[0])  # as the page sees it while the calls run
+    again = text(asked([dict(RESULT, story=None, keynes=None, message=answer.FAILED)])[0])  # once finished
+    for page in (live, again):
+        assert answer.FAILED in page and "16 poll summaries" in page and "Price data" not in page
+
+
+def test_answer_still_coming_in_is_picked_up_on_the_next_run():
+    with patch.object(answer, "begin") as fake:
+        at = AppTest.from_file(APP, default_timeout=10)
+        at.session_state["inflight"] = (Q, [answer.Pending.ready(dict(RESULT))])
+        at.run()
+        at.pills(key="pick").set_value("WMT").run()
+    assert fake.call_count == 0 and not at.exception
+    assert "In the long run" in text(at) and "inflight" not in at.session_state
+
+
+@pytest.mark.parametrize("first", [answer.GUARD_FAILED, [dict(RESULT, message=answer.FAILED)],
+                                   [dict(RESULT, message=answer.BUSY)]])
+def test_try_again_messages_are_not_reused(first):
+    replies = [pending(first), pending([RESULT])]
+    with patch.object(answer, "begin", side_effect=lambda q: replies.pop(0)) as fake:
+        at = AppTest.from_file(APP, default_timeout=10).run()
+        at.text_input(key="question").set_value(Q)
+        at.form_submit_button[0].click().run()
+        at.form_submit_button[0].click().run()
+    assert fake.call_count == 2 and "In the long run" in text(at)
