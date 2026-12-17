@@ -306,3 +306,9 @@ def test_unsummarized_polls_in_window_say_so(raw, tmp_path):
     assert out[0]["message"] == ("1 poll collected for Amazon in the last 24 hours isn't summarized yet. "
                                  "Run `python -m tracker.pipeline` to summarize it.")
     assert len(stub.calls) == 1
+
+
+def test_keynes_prompt_keeps_liquidity_preference_about_markets():
+    s = answer.KEYNES_SYSTEM.lower()
+    assert "liquidity preference describes how markets behave" in s and "never what the reader" in s
+    assert "the tide will turn" in s
