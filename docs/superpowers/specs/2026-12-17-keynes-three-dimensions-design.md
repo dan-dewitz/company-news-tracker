@@ -1,6 +1,6 @@
 # Keynes reading in three dimensions
 
-Date: 2026-12-17. A small change on top of [story first, Keynes as the main event](2026-12-17-short-story-keynes-first-design.md)
+Date: 2026-12-17. Status: built (plan `../plans/2026-12-17-keynes-three-dimensions.md`). A small change on top of [story first, Keynes as the main event](2026-12-17-short-story-keynes-first-design.md)
 (built). Changes only the Keynes prompt, `KEYNES_SYSTEM` in `tracker/answer.py`.
 
 ## Intent
