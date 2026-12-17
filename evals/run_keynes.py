@@ -163,14 +163,25 @@ def judge_reading(case, reading, client):
     return out
 
 
+def _label(name):
+    """A section label line: optional list marker, heading or number, then the name (leading "The" optional).
+    Group 1 is a heading mark, group 2 a bold mark, group 3 what follows the name on that line."""
+    base = re.sub(r"(?i)^the\s+", "", name)
+    return re.compile(rf"^[ \t]*(?:[-*+][ \t]+)?(#+[ \t]*)?(?:\d+\.[ \t]*)?(\*\*|__)?(?:the[ \t]+)?"
+                      rf"{re.escape(base)}(?:\*\*|__)?[ \t]*(:|$)?", re.I | re.M)
+
+
 def has_sections(reading):
-    """True if the reading has the three section labels at the start of lines, in order (any case, bold or heading)."""
+    """True if the reading has the three section labels, in order. A label is marked as bold or a heading, or stands
+    alone on its line or before a colon, so prose that merely opens with an idea's name doesn't count."""
     pos = 0
     for name in ta.KEYNES_SECTIONS:
-        m = re.compile(rf"^[ \t]*(?:#+[ \t]*)?(?:\*\*)?{re.escape(name)}", re.I | re.M).search(reading or "", pos)
-        if not m:
+        for m in _label(name).finditer(reading or "", pos):
+            if m.group(1) or m.group(2) or m.group(3) is not None:
+                pos = m.end()
+                break
+        else:
             return False
-        pos = m.end()
     return True
 
 

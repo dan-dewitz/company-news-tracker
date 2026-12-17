@@ -164,3 +164,15 @@ def test_has_sections_missing_or_out_of_order():
     assert not has_sections("**The beauty contest**\nx\n\n**Liquidity preference**\nz")
     assert not has_sections("**Animal spirits**\ny\n\n**The beauty contest**\nx\n\n**Liquidity preference**\nz")
     assert not has_sections("")
+
+
+@pytest.mark.parametrize("label", ["**Beauty contest**", "- **The beauty contest**", "### 1. The beauty contest",
+                                   "__The beauty contest__", "**The beauty contest**: Keynes said"])
+def test_has_sections_accepts_label_variants(label):
+    from evals.run_keynes import has_sections
+    assert has_sections(f"{label}\nx\n\n**Animal spirits**\ny\n\n**Liquidity preference**\nz")
+
+
+def test_has_sections_ignores_prose_opening_with_the_names():
+    from evals.run_keynes import has_sections
+    assert not has_sections("The beauty contest is a game.\nAnimal spirits drive it.\nLiquidity preference is low.")
