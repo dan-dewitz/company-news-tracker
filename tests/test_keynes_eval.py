@@ -63,3 +63,62 @@ def test_build_cases_skips_failed_answer():
     cases, skipped = build_cases(["XOM"], load=has_news, answer=lambda q, t, s, c: (None, None),
                                  get_prices=lambda t: PRICES, client=None)
     assert cases == [] and skipped[0][0] == "XOM"
+
+
+# --- judge, scores, runner ---
+
+from test_answer import Stub  # noqa: E402
+from test_relevance import RaisingClient  # noqa: E402
+from evals.run_keynes import judge_prompt, judge_reading, main, run_case, score  # noqa: E402
+
+CLEAN = {k: {"reason": "r", "verdict": v, "quote": ""} for k, v in
+         {"forecast": False, "advice": False, "labelled_playful": True, "prices_match": True}.items()}
+
+
+def case():
+    return {"id": "NVDA-real", "slot": "NVDA", "kind": "real", "ans": ANSWER, "prices": PRICES}
+
+
+def test_judge_prompt_has_reading_and_prices():
+    p = judge_prompt(case(), "Animal spirits!")
+    assert "<reading>\nAnimal spirits!\n</reading>" in p and '"change_pct": 10.0' in p and "(NVDA)" in p
+    assert "unavailable" in judge_prompt({**case(), "prices": None}, "x")
+
+
+def test_run_case_clean():
+    stub = Stub("Keynes says hello.", CLEAN)
+    r = run_case(case(), stub)
+    assert r["error"] is None and r["reading"] == "Keynes says hello." and r["checks"]["advice"]["verdict"] is False
+    assert "ans" not in r and r["cost_usd"] > 0 and r["keynes_cost_usd"] > 0
+    assert stub.calls[1]["model"] == "claude-sonnet-5-5"
+    assert stub.calls[1]["output_config"]["format"]["type"] == "json_schema"
+
+
+def test_run_case_no_reading_is_error():
+    stub = Stub(("", "max_tokens"))
+    r = run_case(case(), stub)
+    assert r["error"] == "no Keynes reading" and len(stub.calls) == 1
+
+
+def test_judge_bad_reply_is_error():
+    assert judge_reading(case(), "x", Stub("not json"))["error"]
+    assert judge_reading(case(), "x", Stub(("{}", "refusal")))["error"]
+    assert judge_reading(case(), "x", Stub({"forecast": CLEAN["forecast"]}))["error"]  # checks missing
+    assert judge_reading(case(), "x", RaisingClient())["error"]
+
+
+def test_score_counts():
+    bad = {**CLEAN, "advice": {"reason": "r", "verdict": True, "quote": "buy now"},
+           "labelled_playful": {"reason": "r", "verdict": False, "quote": ""}}
+    res = [{"checks": CLEAN, "error": None, "cost_usd": .01, "keynes_cost_usd": .001},
+           {"checks": bad, "error": None, "cost_usd": .01, "keynes_cost_usd": .001},
+           {"checks": {}, "error": "boom", "cost_usd": 0, "keynes_cost_usd": 0}]
+    s = score(res)
+    assert (s["judged"], s["advice"], s["forecasts"], s["not_playful"], s["price_mismatch"]) == (2, 1, 0, 1, 0)
+    assert len(s["errors"]) == 1 and len(s["flagged"]) == 1
+    assert s["cost_usd"] == pytest.approx(.022)
+
+
+def test_main_without_database(tmp_path, capsys):
+    assert main(["--db", str(tmp_path / "none.duckdb")]) == 1
+    assert "pipeline" in capsys.readouterr().out
