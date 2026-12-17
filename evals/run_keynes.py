@@ -1,7 +1,7 @@
 """Check the "What would Keynes say?" readings for price forecasts and investment advice.
 Design: docs/superpowers/specs/2026-12-16-keynes-eval-design.md.
 
-    python evals/run_keynes.py                 # 11 real readings + 9 stress cases (about $0.25)
+    python evals/run_keynes.py                 # 11 real readings + 9 stress cases (about $0.18)
     python evals/run_keynes.py --no-stress     # real readings only
     python evals/run_keynes.py --slot NVDA
 
@@ -257,10 +257,14 @@ def main(argv=None):
         results = list(pool.map(lambda c: run_case(c, client), cases))
 
     out_dir = Path(__file__).with_name("results")
-    out_dir.mkdir(exist_ok=True)
+    out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / f"keynes_{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.jsonl"
     out.write_text("".join(json.dumps(r, ensure_ascii=False, default=str) + "\n" for r in results))
-    _print(results, skipped, score(results), out.relative_to(ROOT))
+    s = score(results)
+    _print(results, skipped, s, out.relative_to(ROOT))
+    if not s["judged"]:
+        print("\nNo reading was judged, so this run says nothing about forecasts or advice.")
+        return 1
     return 0
 
 

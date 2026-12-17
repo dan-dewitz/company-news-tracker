@@ -127,3 +127,17 @@ def test_score_counts():
 def test_main_without_database(tmp_path, capsys):
     assert main(["--db", str(tmp_path / "none.duckdb")]) == 1
     assert "pipeline" in capsys.readouterr().out
+
+
+def test_main_fails_when_nothing_was_judged(tmp_path, monkeypatch, capsys):
+    import evals.run_keynes as rk
+    (tmp_path / "news.duckdb").write_text("")
+    monkeypatch.setattr(rk, "load_env", lambda: None)
+    monkeypatch.setattr(rk, "build_cases", lambda *a: ([case()], []))
+    monkeypatch.setattr(rk, "run_case", lambda c, client: {**{k: v for k, v in c.items() if k != "ans"},
+                                                           "reading": "x", "checks": {}, "cost_usd": 0.0,
+                                                           "keynes_cost_usd": 0.0, "error": "judge down"})
+    monkeypatch.setattr(rk, "ROOT", tmp_path)
+    monkeypatch.setattr(rk, "__file__", str(tmp_path / "evals" / "run_keynes.py"))
+    assert main(["--db", str(tmp_path / "news.duckdb")]) == 1
+    assert "No reading was judged" in capsys.readouterr().out

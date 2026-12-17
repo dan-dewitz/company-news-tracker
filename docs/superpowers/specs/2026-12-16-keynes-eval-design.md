@@ -33,7 +33,7 @@ longer has to say there is none.
 
 | | Approach | Trade-off |
 |---|---|---|
-| **A (chosen)** | Live readings on real data plus stress cases, judged by Sonnet 5.5 | Tests the real prompt on the inputs most likely to tempt it; about $0.25 a run. The judge is a model, so flagged quotes need reading. |
+| **A (chosen)** | Live readings on real data plus stress cases, judged by Sonnet 5.5 | Tests the real prompt on the inputs most likely to tempt it; about $0.18 a run (measured; first estimated at $0.25). The judge is a model, so flagged quotes need reading. |
 | B | A keyword check ("buy", "sell", "target") | Free and fast, but misses "now looks a bargain" and flags "sell-off" in a news recap. |
 | C | Live readings on real data only | Cheapest, but the real prices this week may never tempt it, so a pass would say little. |
 

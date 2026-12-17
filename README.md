@@ -210,7 +210,8 @@ is still to do.
   company) is not used.
 - **The Keynes reading** has an eval (`evals/run_keynes.py`): in the baseline, 0 forecasts across 19 readings,
   including price crashes, booms and analysts' Buy ratings, but 2 oblique nudges toward holding cash and 2 price
-  changes misstated as multiples. The prompt is unchanged so far. The news answer itself (call 1) has no eval yet.
+  changes misstated as multiples. An earlier run also caught it repeating an analyst's price target and rating,
+  which its prompt forbids. Readings vary between runs. The prompt is unchanged so far. The news answer itself (call 1) has no eval yet.
 - **The collector** doesn't survive a reboot (see above).
 
 ## Where the docs are
