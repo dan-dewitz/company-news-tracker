@@ -1,6 +1,6 @@
 # Short story first, Keynes as the main event
 
-Date: 2026-12-17. Extends [the 24-hour answer design](2026-12-16-24-hour-answer-design.md) and
+Date: 2026-12-17. Status: built (plan `../plans/2026-12-17-short-story-keynes-first.md`). Extends [the 24-hour answer design](2026-12-16-24-hour-answer-design.md) and
 [the Keynes answer design](2026-12-15-keynes-answer-design.md); changes what [the answer page](2026-12-16-answer-page-design.md) shows.
 
 ## Intent
@@ -65,7 +65,9 @@ hours of news tells. It shows up fast, and Keynes follows a few seconds later.
 
 - `evals/run_keynes.py` builds its cases from the poll summaries (`answer._load`) and prices, without
   `answer_news`. The judge keeps getting exactly the news the reading had, which is now the material block. Its
-  baseline has to be re-run (live, about $0.18) and recorded in the main spec.
+  baseline was re-run and is recorded in the main spec. Once Keynes had the fuller material, he turned
+  liquidity preference into cash nudges more often. Two prompt lines fixed it: liquidity preference describes
+  markets, never the reader, and no hinted turns.
 - No new eval for the short story. The grounding of the material underneath it is covered by the summary grounding
   eval.
 

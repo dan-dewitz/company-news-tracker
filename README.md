@@ -1,8 +1,8 @@
 # Company news tracker
 
 Collects news about 11 companies from NewsData.io (free plan) every 15 minutes, keeps every raw response, and
-answers "What has the news said about <TICKER>?" with a cited summary, Yahoo share prices and a playful
-"What would Keynes say?" reading.
+answers "What has the news said about <TICKER>?" with a few key points on the story, Yahoo share prices and a
+playful "What would Keynes say?" reading, which is the main part of the answer.
 
 Companies: Nvidia (NVDA), Berkshire Hathaway (BRK.B), Alphabet (GOOGL), Eli Lilly (LLY), Amazon (AMZN),
 GE Aerospace (GE), Walmart (WMT), ExxonMobil (XOM), NextEra Energy (NEE), Linde (LIN), Welltower (WELL).
@@ -18,7 +18,8 @@ python -m tracker.pipeline  (by hand)
    summary per poll (Haiku) ──> call_summaries         what was newly reported at that poll, with cited ids
                                    │
 python -m tracker.answer / app.py
-   query guard (Haiku) ──> answer from the summaries (Haiku) ──> Keynes reading with Yahoo prices (Haiku)
+   query guard (Haiku) ──┬──> story: 2-4 key points from the summaries (Haiku), shown first
+                         └──> Keynes reading from the summaries and Yahoo prices (Haiku), at the same time
 ```
 
 Everything after `data/raw/` can be rebuilt from it. Verdicts and summaries are kept between pipeline runs,
@@ -62,7 +63,7 @@ poll):
 `--slot WELL` limits judging and summaries to one company, and `--limit N` caps the Claude calls.
 `.venv/bin/streamlit run pipeline_monitor.py` shows the funnel from raw articles to summaries, per company.
 
-**Ask** (about $0.004 and 25 seconds a question):
+**Ask** (about $0.002 a question; the key points arrive in a few seconds, Keynes in about 12):
 
 ```bash
 .venv/bin/python -m tracker.answer "What has the news said about AMZN?"
@@ -116,6 +117,9 @@ Each answer's tokens and cost per call go to `logs/answers.jsonl`.
 8. **The relevance judge.** A Haiku check that each article is really about its company, with a synthetic eval
    of 148 cases. Prompt version 3 rejected no real news.
 9. **The answer page** (2026-12-16). `app.py`, a Streamlit front end for the same answer step.
+10. **Story first, Keynes as the main event** (2026-12-17). The overview, themes and risks became 2-4 key points
+    shown as soon as they're back, and Keynes reads the poll summaries directly, in parallel. Its eval ended at
+    0 forecasts and 0 advice after a prompt line keeping liquidity preference about markets.
 
 From step 5 on, each step had a design in `docs/superpowers/specs/` and a build plan in `docs/superpowers/plans/`,
 was built test first, got a final code review, and was checked on real data.

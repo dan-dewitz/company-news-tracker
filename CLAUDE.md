@@ -28,7 +28,7 @@ The pipeline is run by hand, never automatically: before a demo, or after a stre
 .venv/bin/python -m tracker.pipeline                  # judge every new article, summarize every call missing one
 .venv/bin/python -m tracker.pipeline --no-judge       # summaries only; calls with unjudged articles wait
 .venv/bin/streamlit run pipeline_monitor.py           # the funnel from raw articles to summaries
-.venv/bin/streamlit run app.py                        # the answer page (about $0.003 and 15 s a question)
+.venv/bin/streamlit run app.py                        # the answer page (about $0.002 a question: key points first, Keynes ~12 s)
 ```
 
 - It only reads `data/raw/`. It rebuilds `api_calls`, `article_calls` and `articles` from scratch on every run,
@@ -44,7 +44,7 @@ The pipeline is run by hand, never automatically: before a demo, or after a stre
   company against the articles they were written from (live calls, about $0.40). Re-run it after changing the
   summary prompt or model.
 - The Keynes reading has a forecast/advice eval: `evals/run_keynes.py` makes live readings for every company plus
-  9 stress cases and has Sonnet 5.5 flag forecasts, advice and wrong price figures (about $0.18). Re-run it after
+  9 stress cases and has Sonnet 5.5 flag forecasts, advice and wrong price figures (about $0.22). Re-run it after
   changing the Keynes prompt or model.
 - Dedup is per company: an article is kept in the first call that returned it for that company (by article id,
   then by normalized title), and dropped from later calls. `--slot NVDA` limits summaries to one company.
