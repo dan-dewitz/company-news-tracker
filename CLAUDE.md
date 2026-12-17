@@ -77,6 +77,10 @@ The pipeline is run by hand, never automatically: before a demo, or after a stre
   main spec.
 - `docs/superpowers/plans/2026-12-16-keynes-eval.md`: the build plan for that design.
 
+- `docs/superpowers/specs/2026-12-17-search-phrasings-design.md`: broader title searches for GE, Exxon, Lilly,
+  Berkshire and NextEra (new terms joined with OR), with the probe results. Built.
+- `docs/superpowers/plans/2026-12-17-search-phrasings.md`: the build plan for that design.
+
 New designs go in `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md` and their plans in
 `docs/superpowers/plans/YYYY-MM-DD-<topic>.md`. Link each new spec from the relevant section of the main spec,
 and add it to this list.

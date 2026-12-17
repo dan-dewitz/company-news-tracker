@@ -53,18 +53,24 @@ DAILY_CREDIT_BUDGET = 192  # 96 ticks x 2; the free plan allows 200
 #   - quotes around two-word names made no difference (2026-12-15 ~17:47 UTC, 3 credits): unquoted
 #     Berkshire Hathaway / Eli Lilly / GE Aerospace shared 9-10 of 10 articles with the latest quoted
 #     collector call, and every title had the full name. Quotes dropped (user decision, ~18:00 UTC).
+#   - broader searches for quiet companies (2026-12-17 ~19:27 UTC, 13 credits; user decision, see
+#     docs/superpowers/specs/2026-12-17-search-phrasings-design.md). 82-93% of their returned articles were
+#     repeats, so GE, XOM, LLY and NEE add new terms with OR and BRK.B searches plain "Berkshire".
+#     In an OR search a two-word name must be quoted: unquoted, `Darren Woods` matched any "Darren".
+#     Tried and not used: `Lilly` (Lilly Endowment, people named Lilly), `Buffett OR "Greg Abel"`
+#     (Buffett's will, Jimmy Buffett), `industrial gases` (0 of 9 Linde), `senior housing` (0 of 10 Welltower).
 # Companies are never combined in one request: 10 articles per request would
 # go to whichever company has the most news.
 COMPANIES = [
     {"slot": "NVDA", "tickers": ["NVDA"], "params": {"q_in_title": "Nvidia"}},
-    {"slot": "BRK.B", "tickers": ["BRK.B"], "params": {"q_in_title": "Berkshire Hathaway"}},
+    {"slot": "BRK.B", "tickers": ["BRK.B"], "params": {"q_in_title": "Berkshire"}},
     {"slot": "GOOGL", "tickers": ["GOOGL", "GOOG"], "params": {"q_in_title": "Alphabet OR Google"}},
-    {"slot": "LLY", "tickers": ["LLY"], "params": {"q_in_title": "Eli Lilly"}},
+    {"slot": "LLY", "tickers": ["LLY"], "params": {"q_in_title": '"Eli Lilly" OR Zepbound OR Mounjaro OR orforglipron'}},
     {"slot": "AMZN", "tickers": ["AMZN"], "params": {"q_in_title": "Amazon OR AWS"}},
-    {"slot": "GE", "tickers": ["GE"], "params": {"q_in_title": "GE Aerospace"}},
+    {"slot": "GE", "tickers": ["GE"], "params": {"q_in_title": '"GE Aerospace" OR "CFM International" OR "CFM LEAP" OR GE9X OR GEnx'}},
     {"slot": "WMT", "tickers": ["WMT"], "params": {"q_in_title": "Walmart"}},
-    {"slot": "XOM", "tickers": ["XOM"], "params": {"q_in_title": "ExxonMobil OR Exxon"}},
-    {"slot": "NEE", "tickers": ["NEE"], "params": {"q_in_title": "NextEra"}},
+    {"slot": "XOM", "tickers": ["XOM"], "params": {"q_in_title": 'ExxonMobil OR Exxon OR "Darren Woods" OR Stabroek'}},
+    {"slot": "NEE", "tickers": ["NEE"], "params": {"q_in_title": 'NextEra OR "Florida Power & Light"'}},
     {"slot": "LIN", "tickers": ["LIN"], "params": {"q_in_title": "Linde"}},
     {"slot": "WELL", "tickers": ["WELL"], "params": {"q_in_title": "Welltower"}},
 ]
