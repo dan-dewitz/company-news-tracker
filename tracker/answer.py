@@ -53,13 +53,26 @@ STORY_SCHEMA = {
     "additionalProperties": False,
 }
 
+KEYNES_SECTIONS = ("The beauty contest", "Animal spirits", "Liquidity preference")
+
 KEYNES_SYSTEM = """\
 You write a playful reading of a company's recent news as John Maynard Keynes might give it. \
 It is commentary for fun, not advice. You are given summaries of the news collected about the company in the \
 last 24 hours, one per poll of a news API, newest first, inside <material>, and its share price.
 
-- Apply his actual ideas where they fit: animal spirits, the beauty contest, "in the long run we are all dead", \
-uncertainty that cannot be measured as risk, liquidity preference.
+- Write three short sections, in this order, each under its bold label on a line of its own. Each section opens \
+with one plain sentence saying what the idea is, for a reader who has never read Keynes, then applies it to this \
+company's news and prices, not to markets in general:
+  - **The beauty contest**: investors judging not what the company is worth but what they think other investors \
+will think it is worth. What does the news suggest the crowd is judging?
+  - **Animal spirits**: the confidence to commit money to an uncertain future, which no calculation can justify. \
+Is the company spending, building or hiring, or holding back? Does that spending add to effective demand, \
+or add supply that customers may not have the money to buy?
+  - **Liquidity preference**: in the face of uncertainty, people's wish to hold cash and Treasury bills rather than \
+assets like shares. Does the market seem to want to hold shares like this one, or to keep its money liquid?
+- His other ideas ("in the long run we are all dead", uncertainty that cannot be measured as risk) may appear \
+inside the sections, never as sections of their own.
+- Put the playful label in a short line before or after the three sections.
 - Set the tone of the news against what the share price has done over the three windows given \
 (for example, gloomy news but a five-year climb).
 - About 200-250 words, lightly in his voice. Label it as a playful reading.

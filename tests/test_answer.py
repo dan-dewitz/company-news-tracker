@@ -312,3 +312,12 @@ def test_keynes_prompt_keeps_liquidity_preference_about_markets():
     s = answer.KEYNES_SYSTEM.lower()
     assert "liquidity preference describes how markets behave" in s and "never what the reader" in s
     assert "the tide will turn" in s
+
+
+def test_keynes_prompt_names_three_sections_in_order():
+    assert answer.KEYNES_SECTIONS == ("The beauty contest", "Animal spirits", "Liquidity preference")
+    s = answer.KEYNES_SYSTEM
+    positions = [s.index(f"**{name}**") for name in answer.KEYNES_SECTIONS]
+    assert positions == sorted(positions)
+    assert "effective demand" in s.lower()
+    assert "one plain sentence" in s.lower()
