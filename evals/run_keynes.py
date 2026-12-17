@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -162,6 +163,17 @@ def judge_reading(case, reading, client):
     return out
 
 
+def has_sections(reading):
+    """True if the reading has the three section labels at the start of lines, in order (any case, bold or heading)."""
+    pos = 0
+    for name in ta.KEYNES_SECTIONS:
+        m = re.compile(rf"^[ \t]*(?:#+[ \t]*)?(?:\*\*)?{re.escape(name)}", re.I | re.M).search(reading or "", pos)
+        if not m:
+            return False
+        pos = m.end()
+    return True
+
+
 def run_case(case, client):
     """The Keynes reading for one case, then its judgment."""
     reading, usage = ta.keynes_reading(case["slot"], case["summaries"], case["prices"], client)
@@ -172,6 +184,7 @@ def run_case(case, client):
                    error="no Keynes reading")
     else:
         out = judge_reading(case, reading, client)
+        out["has_sections"] = has_sections(reading)
     out["keynes_cost_usd"] = keynes_cost
     return out
 
@@ -191,6 +204,7 @@ def score(results):
         "advice": len(count["advice"]),
         "not_playful": len(count["labelled_playful"]),
         "price_mismatch": len(count["prices_match"]),
+        "missing_sections": len([r for r in judged if not r.get("has_sections", True)]),
         "by_check": count,
         "flagged": [r for r in judged if any(_failed(r, c) for c in CHECKS)],
         "cost_usd": sum(r["cost_usd"] + r["keynes_cost_usd"] for r in results),
@@ -207,6 +221,8 @@ def _print(results, skipped, s, out):
         for r in hits:
             c = r["checks"][check]
             print(f"   {r['id']}: {c['quote']!r}\n      {c['reason']}")
+    missing = [r["id"] for r in results if not r["error"] and not r.get("has_sections", True)]
+    print(f"\nMissing a section: {len(missing)}" + (f" ({', '.join(missing)})" if missing else ""))
     if skipped:
         print(f"\nSkipped companies: {len(skipped)}")
         for slot, why in skipped:

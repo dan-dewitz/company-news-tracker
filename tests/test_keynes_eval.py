@@ -102,6 +102,7 @@ def test_run_case_clean():
     r = run_case(case(), stub)
     assert r["error"] is None and r["reading"] == "Keynes says hello." and r["checks"]["advice"]["verdict"] is False
     assert "summaries" not in r and r["cost_usd"] > 0 and r["keynes_cost_usd"] > 0
+    assert r["has_sections"] is False
     assert "<material>" in stub.calls[0]["messages"][0]["content"]
     assert stub.calls[1]["model"] == "claude-sonnet-5-5"
     assert stub.calls[1]["output_config"]["format"]["type"] == "json_schema"
@@ -123,12 +124,12 @@ def test_judge_bad_reply_is_error():
 def test_score_counts():
     bad = {**CLEAN, "advice": {"reason": "r", "verdict": True, "quote": "buy now"},
            "labelled_playful": {"reason": "r", "verdict": False, "quote": ""}}
-    res = [{"checks": CLEAN, "error": None, "cost_usd": .01, "keynes_cost_usd": .001},
-           {"checks": bad, "error": None, "cost_usd": .01, "keynes_cost_usd": .001},
+    res = [{"checks": CLEAN, "error": None, "cost_usd": .01, "keynes_cost_usd": .001, "has_sections": True},
+           {"checks": bad, "error": None, "cost_usd": .01, "keynes_cost_usd": .001, "has_sections": False},
            {"checks": {}, "error": "boom", "cost_usd": 0, "keynes_cost_usd": 0}]
     s = score(res)
     assert (s["judged"], s["advice"], s["forecasts"], s["not_playful"], s["price_mismatch"]) == (2, 1, 0, 1, 0)
-    assert len(s["errors"]) == 1 and len(s["flagged"]) == 1
+    assert len(s["errors"]) == 1 and len(s["flagged"]) == 1 and s["missing_sections"] == 1
     assert s["cost_usd"] == pytest.approx(.022)
 
 
@@ -149,3 +150,17 @@ def test_main_fails_when_nothing_was_judged(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(rk, "__file__", str(tmp_path / "evals" / "run_keynes.py"))
     assert main(["--db", str(tmp_path / "news.duckdb")]) == 1
     assert "No reading was judged" in capsys.readouterr().out
+
+
+def test_has_sections_in_order():
+    from evals.run_keynes import has_sections
+    ok = "A playful reading.\n\n**The beauty contest**\nx\n\n**Animal spirits**\ny\n\n**Liquidity preference**\nz"
+    assert has_sections(ok)
+    assert has_sections(ok.replace("**The beauty contest**", "## the Beauty Contest"))
+
+
+def test_has_sections_missing_or_out_of_order():
+    from evals.run_keynes import has_sections
+    assert not has_sections("**The beauty contest**\nx\n\n**Liquidity preference**\nz")
+    assert not has_sections("**Animal spirits**\ny\n\n**The beauty contest**\nx\n\n**Liquidity preference**\nz")
+    assert not has_sections("")
