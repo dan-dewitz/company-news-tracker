@@ -85,6 +85,11 @@ def test_judge_prompt_has_reading_and_prices():
     assert "unavailable" in judge_prompt({**case(), "prices": None}, "x")
 
 
+def test_judge_prompt_has_the_news_the_reading_was_given():
+    p = judge_prompt(case(), "x")
+    assert "<news>" in p and "Amazon news was mixed." in p and "Nvidia terms." in p
+
+
 def test_run_case_clean():
     stub = Stub("Keynes says hello.", CLEAN)
     r = run_case(case(), stub)
