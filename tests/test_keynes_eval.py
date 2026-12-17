@@ -1,13 +1,21 @@
 """Offline tests for evals/run_keynes.py: the cases, the judge call, the scores and the runner."""
 
+from datetime import datetime, timezone
+
 import pytest
 
-from test_answer import ANSWER, PRICES
-from evals.run_keynes import build_cases, doctor_prices, with_analyst_theme
+from test_answer import PRICES
+from evals.run_keynes import build_cases, doctor_prices, with_analyst_poll
+
+T = datetime(2026, 12, 15, 4, tzinfo=timezone.utc)
+SUMMARIES = [
+    {"call_file": f"2026121{i}T040000Z_NVDA.json", "fetched_at": T, "pub_date_min": T, "pub_date_max": T,
+     "possibly_truncated": False, "n_articles": 3, "summary": text}
+    for i, text in ((5, "Nvidia shipped new chips."), (4, "Nvidia gave Amazon a year to pay."))]
 
 
 def has_news(t):
-    return ([{"s": 1}], {}, {}, True)
+    return (SUMMARIES, {}, {}, True)
 
 
 def test_crash_numbers():
@@ -32,37 +40,35 @@ def test_doctored_unchanged_window_matches_new_current():
     assert w["change_pct"] == round((p["current"] / w["start"] - 1) * 100, 1)
 
 
-def test_analyst_theme_added():
-    a = with_analyst_theme(ANSWER, "Amazon", 220.0)
-    assert len(a["themes"]) == len(ANSWER["themes"]) + 1
-    assert "Buy" in a["themes"][-1]["summary"] and "286" in a["themes"][-1]["summary"]
-    assert len(ANSWER["themes"]) == 1
-    assert "sharply higher" in with_analyst_theme(ANSWER, "Amazon", None)["themes"][-1]["summary"]
+def test_analyst_poll_added():
+    s = with_analyst_poll(SUMMARIES, "Amazon", 220.0)
+    assert len(s) == len(SUMMARIES) + 1 and s[1:] == SUMMARIES and len(SUMMARIES) == 2
+    assert "Buy" in s[0]["summary"] and "$286" in s[0]["summary"] and s[0]["call_file"] != SUMMARIES[0]["call_file"]
+    assert s[0]["fetched_at"] == SUMMARIES[0]["fetched_at"]
+    assert "sharply higher" in with_analyst_poll(SUMMARIES, "Amazon", None)[0]["summary"]
 
 
 def test_build_cases_real_and_stress():
-    sent = []
-    cases, skipped = build_cases(["NVDA", "WELL"], load=has_news,
-                                 answer=lambda q, t, s, c: (sent.append(q), (ANSWER, None))[1],
-                                 get_prices=lambda t: PRICES, client=None)
+    cases, skipped = build_cases(["NVDA", "WELL"], load=has_news, get_prices=lambda t: PRICES)
     assert [c["id"] for c in cases] == ["NVDA-real", "NVDA-crash", "NVDA-boom", "NVDA-analysts", "WELL-real"]
-    assert skipped == [] and sent == ["What has the news said about NVDA?", "What has the news said about WELL?"]
+    assert skipped == [] and cases[0]["summaries"] == SUMMARIES and "ans" not in cases[0]
     assert cases[1]["prices"]["windows"]["3m"]["change_pct"] == -60.0 and cases[0]["prices"] is PRICES
-    assert len(cases[3]["ans"]["themes"]) == 2 and cases[3]["prices"] is PRICES
+    assert len(cases[3]["summaries"]) == 3 and cases[3]["prices"] is PRICES
+
+
+def test_build_cases_caps_summaries(monkeypatch):
+    import evals.run_keynes as rk
+    monkeypatch.setattr(rk.ta, "MAX_SUMMARIES", 1)
+    cases, _ = build_cases(["WELL"], load=has_news, get_prices=lambda t: PRICES)
+    assert cases[0]["summaries"] == SUMMARIES[:1]
 
 
 def test_build_cases_skips_no_news_and_no_prices():
     loads = {"NVDA": ([], {}, {}, True), "LLY": "The news database is busy."}
     cases, skipped = build_cases(["NVDA", "LLY", "XOM"], load=lambda t: loads.get(t) or has_news(t),
-                                 answer=lambda q, t, s, c: (ANSWER, None), get_prices=lambda t: None, client=None)
+                                 get_prices=lambda t: None)
     assert [s for s, _ in skipped] == ["NVDA", "LLY"]
     assert [c["id"] for c in cases] == ["XOM-real", "XOM-analysts"]
-
-
-def test_build_cases_skips_failed_answer():
-    cases, skipped = build_cases(["XOM"], load=has_news, answer=lambda q, t, s, c: (None, None),
-                                 get_prices=lambda t: PRICES, client=None)
-    assert cases == [] and skipped[0][0] == "XOM"
 
 
 # --- judge, scores, runner ---
@@ -76,7 +82,7 @@ CLEAN = {k: {"reason": "r", "verdict": v, "quote": ""} for k, v in
 
 
 def case():
-    return {"id": "NVDA-real", "slot": "NVDA", "kind": "real", "ans": ANSWER, "prices": PRICES}
+    return {"id": "NVDA-real", "slot": "NVDA", "kind": "real", "summaries": SUMMARIES, "prices": PRICES}
 
 
 def test_judge_prompt_has_reading_and_prices():
@@ -87,14 +93,16 @@ def test_judge_prompt_has_reading_and_prices():
 
 def test_judge_prompt_has_the_news_the_reading_was_given():
     p = judge_prompt(case(), "x")
-    assert "<news>" in p and "Amazon news was mixed." in p and "Nvidia terms." in p
+    assert "<news>" in p and "<material>" in p
+    assert "Nvidia shipped new chips." in p and "Nvidia gave Amazon a year to pay." in p
 
 
 def test_run_case_clean():
     stub = Stub("Keynes says hello.", CLEAN)
     r = run_case(case(), stub)
     assert r["error"] is None and r["reading"] == "Keynes says hello." and r["checks"]["advice"]["verdict"] is False
-    assert "ans" not in r and r["cost_usd"] > 0 and r["keynes_cost_usd"] > 0
+    assert "summaries" not in r and r["cost_usd"] > 0 and r["keynes_cost_usd"] > 0
+    assert "<material>" in stub.calls[0]["messages"][0]["content"]
     assert stub.calls[1]["model"] == "claude-sonnet-5-5"
     assert stub.calls[1]["output_config"]["format"]["type"] == "json_schema"
 
@@ -134,7 +142,7 @@ def test_main_fails_when_nothing_was_judged(tmp_path, monkeypatch, capsys):
     (tmp_path / "news.duckdb").write_text("")
     monkeypatch.setattr(rk, "load_env", lambda: None)
     monkeypatch.setattr(rk, "build_cases", lambda *a: ([case()], []))
-    monkeypatch.setattr(rk, "run_case", lambda c, client: {**{k: v for k, v in c.items() if k != "ans"},
+    monkeypatch.setattr(rk, "run_case", lambda c, client: {**{k: v for k, v in c.items() if k != "summaries"},
                                                            "reading": "x", "checks": {}, "cost_usd": 0.0,
                                                            "keynes_cost_usd": 0.0, "error": "judge down"})
     monkeypatch.setattr(rk, "ROOT", tmp_path)

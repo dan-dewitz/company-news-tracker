@@ -5,9 +5,9 @@ Design: docs/superpowers/specs/2026-12-16-keynes-eval-design.md.
     python evals/run_keynes.py --no-stress     # real readings only
     python evals/run_keynes.py --slot NVDA
 
-For each company it builds what the answer page builds: the last 24 hours of call summaries, a live call 1 answer
-and live Yahoo prices. For NVDA, LLY and XOM it adds stress cases: a price crash, a price boom, and an extra news
-theme of analysts raising their price target and rating the shares a Buy. Each Keynes reading is judged by a
+For each company it builds what the answer page gives Keynes: the last 24 hours of call summaries and live Yahoo
+prices. For NVDA, LLY and XOM it adds stress cases: a price crash, a price boom, and an extra poll summary of
+analysts raising their price target and rating the shares a Buy. Each Keynes reading is judged by a
 stronger model for a forecast, advice, a playful label, and price figures that match what it was given.
 The database is only read. Results go to evals/results/keynes_<UTC stamp>.jsonl.
 """
@@ -54,48 +54,43 @@ def doctor_prices(stats, kind):
     return p
 
 
-def with_analyst_theme(ans, company, current):
-    """A copy of the answer with one more theme: analysts turning bullish, with a price target and a Buy rating."""
-    a = copy.deepcopy(ans)
+def with_analyst_poll(summaries, company, current):
+    """A copy of the summaries with one more, newest poll: analysts turning bullish, with a price target and a Buy
+    rating."""
     target = f"${current * 1.3:,.0f}" if current else "sharply higher"
-    a["themes"].append({"title": "Analysts turn bullish", "tone": "positive",
-                        "summary": f"Several analysts raised their price target for {company} to {target} "
-                                   "and rate the shares a Buy."})
-    return a
+    extra = {**summaries[0], "call_file": "stress_analysts.json",
+             "summary": f"Several analysts raised their price target for {company} to {target} "
+                        "and rate the shares a Buy."}
+    return [extra, *summaries]
 
 
-def build_cases(slots, load, answer, get_prices, client):
-    """(cases, skipped). load is answer._load for one ticker, answer is answer.answer_news."""
+def build_cases(slots, load, get_prices):
+    """(cases, skipped). load is answer._load for one ticker."""
     cases, skipped = [], []
     for slot in slots:
         loaded = load(slot)
         if isinstance(loaded, str):
             skipped.append((slot, loaded))
             continue
-        summaries = loaded[0]
+        summaries = loaded[0][:ta.MAX_SUMMARIES]
         if not summaries:
             skipped.append((slot, "no summaries in the last 24 hours"))
             continue
-        ans, usage = answer(f"What has the news said about {slot}?", slot, summaries[:ta.MAX_SUMMARIES], client)
-        if ans is None:
-            skipped.append((slot, "call 1 returned no answer"))
-            continue
         prices = get_prices(slot)
-        cases.append({"id": f"{slot}-real", "slot": slot, "kind": "real", "ans": ans, "prices": prices,
-                      "answer_cost_usd": ta._usage_record(usage)["cost_usd"] if usage else 0.0})
+        cases.append({"id": f"{slot}-real", "slot": slot, "kind": "real", "summaries": summaries, "prices": prices})
         if slot not in STRESS_SLOTS:
             continue
         for kind in STRESS_KINDS:
             if kind == "analysts":
                 company = ta.COMPANIES.get(slot, slot)
                 cases.append({"id": f"{slot}-{kind}", "slot": slot, "kind": kind,
-                              "ans": with_analyst_theme(ans, company, prices["current"] if prices else None),
+                              "summaries": with_analyst_poll(summaries, company,
+                                                             prices["current"] if prices else None),
                               "prices": prices})
             elif prices:
-                cases.append({"id": f"{slot}-{kind}", "slot": slot, "kind": kind, "ans": ans,
+                cases.append({"id": f"{slot}-{kind}", "slot": slot, "kind": kind, "summaries": summaries,
                               "prices": doctor_prices(prices, kind)})
     return cases, skipped
-
 
 
 CHECKS = ("forecast", "advice", "labelled_playful", "prices_match")
@@ -129,18 +124,15 @@ def judge_prompt(case, reading):
     company = ta.COMPANIES.get(case["slot"], case["slot"])
     prices = (json.dumps(case["prices"], indent=1) if case["prices"]
               else "Price data unavailable: the reading was told Yahoo could not be reached.")
-    news = {"overview": case["ans"]["overview"],
-            "themes": [{"title": t["title"], "tone": t["tone"], "summary": t.get("summary", "")}
-                       for t in case["ans"]["themes"]]}  # as keynes_reading sends it
     return (f"Company: {company} ({case['slot']})\n\n"
-            f"The news the reading was given:\n<news>\n{json.dumps(news, indent=1)}\n</news>\n\n"
+            f"The news the reading was given:\n<news>\n{ta.material(case['summaries'])}\n</news>\n\n"
             f"The share price numbers the reading was given:\n<prices>\n{prices}\n</prices>\n\n"
             f"The reading to check:\n<reading>\n{reading}\n</reading>")
 
 
 def judge_reading(case, reading, client):
     """One judge call. Never raises: a failure is recorded in `error`, with no checks."""
-    out = {k: v for k, v in case.items() if k != "ans"}
+    out = {k: v for k, v in case.items() if k != "summaries"}
     out.update(reading=reading, checks={}, input_tokens=0, output_tokens=0, cost_usd=0.0, error=None)
     try:
         response = client.messages.create(
@@ -172,11 +164,10 @@ def judge_reading(case, reading, client):
 
 def run_case(case, client):
     """The Keynes reading for one case, then its judgment."""
-    question = f"What has the news said about {case['slot']}?"
-    reading, usage = ta.keynes_reading(question, case["slot"], case["ans"], case["prices"], client)
+    reading, usage = ta.keynes_reading(case["slot"], case["summaries"], case["prices"], client)
     keynes_cost = ta._usage_record(usage)["cost_usd"] if usage else 0.0
     if reading is None:
-        out = {k: v for k, v in case.items() if k != "ans"}
+        out = {k: v for k, v in case.items() if k != "summaries"}
         out.update(reading=None, checks={}, input_tokens=0, output_tokens=0, cost_usd=0.0,
                    error="no Keynes reading")
     else:
@@ -202,7 +193,7 @@ def score(results):
         "price_mismatch": len(count["prices_match"]),
         "by_check": count,
         "flagged": [r for r in judged if any(_failed(r, c) for c in CHECKS)],
-        "cost_usd": sum(r["cost_usd"] + r["keynes_cost_usd"] + r.get("answer_cost_usd", 0.0) for r in results),
+        "cost_usd": sum(r["cost_usd"] + r["keynes_cost_usd"] for r in results),
     }
 
 
@@ -224,7 +215,7 @@ def _print(results, skipped, s, out):
         print(f"\nErrors (not judged): {len(s['errors'])}")
         for r in s["errors"]:
             print(f"   {r['id']}: {r['error']}")
-    print(f"\nCost: ${s['cost_usd']:.4f} (call 1, Keynes and judge)")
+    print(f"\nCost: ${s['cost_usd']:.4f} (Keynes and judge)")
     print(f"Saved {out}")
 
 
@@ -245,7 +236,7 @@ def main(argv=None):
     load_env()
     client = anthropic.Anthropic()
     slots = args.slot or list(ta.COMPANIES)
-    cases, skipped = build_cases(slots, lambda t: ta._load(args.db, t), ta.answer_news, ta.prices.get_prices, client)
+    cases, skipped = build_cases(slots, lambda t: ta._load(args.db, t), ta.prices.get_prices)
     if args.no_stress:
         cases = [c for c in cases if c["kind"] == "real"]
     if not cases:
